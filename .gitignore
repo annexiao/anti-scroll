@@ -1,0 +1,12 @@
+# What the scripts fetch and write
+data/
+web/public/videos.js
+web/public/videos.new
+web/public/ig/
+
+__pycache__/
+.pytest_cache/
+.venv/
+.env
+.DS_Store
+tmp/

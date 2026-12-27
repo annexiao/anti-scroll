@@ -1,0 +1,28 @@
+# Who is on your page. Replace these examples with the creators you want to watch, then press the refresh button.
+#
+#   key     a short name for the data file: a-z, 0-9 and -
+#   name    the name on the page
+#   source  youtube | instagram
+#   id      youtube: the channel id (starts with UC; on the channel page: ...more > Share channel > Copy channel ID)
+#           instagram: the username
+#   watch   youtube: long | shorts      instagram: reels
+#   show    20, or all (youtube only)
+#   listed  false = keep the record here, leave it off the page
+#   note    optional, for yourself; never shown
+#   play    instagram only. here = plays in the page; instagram = a tap opens Instagram
+#           (for a profile that Instagram does not show to people who are not logged in)
+creators:
+  - {key: yc, name: Y Combinator, source: youtube, id: UCcefcZRL2oaA_uBNeo5UOWg, watch: long, show: 20}
+  - {key: ape, name: Apefully, source: youtube, id: UC6Rv21-QX2vfSFXSVeOhPEA, watch: long, show: 20}
+  - {key: heisen, name: Heisenbaka, source: youtube, id: UCOuWwy70STgCjTL5F3fj3kA, watch: long, show: 20}
+  - {key: wei, name: 魏知超啥书都读, source: youtube, id: UCFTZu3WRjMYI7euMZ5R9BbA, watch: long, show: 20}
+  # Instagram needs a token first (docs/instagram.md). Then change `listed` to true.
+  - {key: nasa, name: NASA, source: instagram, id: nasa, watch: reels, show: 20, play: here, listed: false}
+  - {key: natgeo, name: National Geographic, source: instagram, id: natgeo, watch: reels, show: 20, play: here, listed: false}
+
+# YouTube videos you come back to: small covers at the top of the page. Delete the list to have none.
+# id = what follows ?v= in the address. `who` and `seconds` are only shown.
+pinned:
+  - {id: J4NchHNPDTI, title: Ice rain, who: The Flower of Life, seconds: 28800}
+  - {id: Z8u4BIRa0N0, title: Stretch, who: 文不叮Winnie, seconds: 503}
+  - {id: Fy5Y90SyXB8, title: Yoga, who: 文不叮Winnie, seconds: 762}
