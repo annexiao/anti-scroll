@@ -2,7 +2,7 @@
 
 English | [中文](README.zh.md)
 
-I built my own YouTube. The only creators on it are the ones I picked.
+I built my own "YouTube". The only creators on it are the ones I picked.
 
 I want to keep up with what they have to say. I don't want to miss anything. But every time I open YouTube or Instagram, something else catches my eye before I even get to what I came for. Then I keep scrolling.
 
