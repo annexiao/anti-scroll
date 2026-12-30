@@ -56,7 +56,8 @@ li+li{border-top:1px solid var(--line)}
 #pinned span{min-width:0;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 #pinned .i{margin-left:auto}
 #nopast{margin:8px 0 0}
-#rows{position:relative;margin-top:20px}
+/* Holding a row lifts it: the phone must not select its text or open the link's own menu instead. */
+#rows{position:relative;margin-top:20px;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 #rows li{height:88px;background:var(--bg);border-radius:12px}
 #rows .v{grid-template-columns:88px 1fr;gap:10px}
 #rows .v img{width:88px;height:50px}
@@ -66,8 +67,9 @@ li+li{border-top:1px solid var(--line)}
 #rows .i{width:36px}
 #rows .on h2{color:var(--hotink);font-weight:700}
 #rows .grip{touch-action:none;cursor:grab;font-size:20px}
+main:has(#rows.moving) ~ #float{visibility:hidden}
 #rows.moving li{transition:transform 160ms cubic-bezier(.2,0,0,1)}
-#rows li.held{z-index:2;box-shadow:0 8px 24px rgba(0,0,0,.28);transition:none}
+#rows li.held{z-index:2;background:#f4f8ea;outline:2px solid var(--group);box-shadow:0 10px 28px rgba(0,0,0,.34);transition:none}
 #rows li.held.settle{transition:transform 160ms cubic-bezier(.2,0,0,1)}
 @media(prefers-reduced-motion:reduce){#rows li,#rows li.held.settle{transition:none!important}}
 h2{font-size:17px;font-weight:500;line-height:1.45;margin:0;overflow-wrap:anywhere}
@@ -533,48 +535,73 @@ function drawPast() {
   }));
 }
 function draw(focusId) {
+  if (dragging) dragging();  // the rows are about to be replaced, the lifted one too
   drawPast();
   $('empty').hidden = !!queue.length; $('sleep').hidden = !queue.length;
   if (!queue.length) show(false);  // an open sleep picker goes with it, or the page stays in its "picking" state
   $('rows').replaceChildren(...queue.map(v => {
     const grip = make('button', { className: 'i grip', type: 'button', textContent: '⠿' }); grip.setAttribute('aria-label', 'Drag to sort, or use the up and down keys: ' + v.title);
-    grip.onpointerdown = e => lift(e, v.id);
+    grip.onpointerdown = e => { e.preventDefault(); lift(e, v.id); };
     grip.onkeydown = e => { const d = { ArrowUp: -1, ArrowDown: 1 }[e.key]; if (d) { e.preventDefault(); const i = queue.findIndex(x => x.id === v.id); move(i, i + d, v.id); } };
-    const link = card(v, '#queue', (v.seconds ? clock(v.seconds) + ' · ' : '') + v.who); link.onclick = e => { e.preventDefault(); if (v.id !== playing) { fresh(); broken.delete(v.id); rested = 0; go(v.id, true); } };
+    const link = card(v, '#queue', (v.seconds ? clock(v.seconds) + ' · ' : '') + v.who); link.draggable = false; link.onclick = e => { e.preventDefault(); if (v.id !== playing) { fresh(); broken.delete(v.id); rested = 0; go(v.id, true); } };
     const out = make('button', { className: 'i', type: 'button', textContent: '×', onclick: () => leave(v.id, !!player && player.getPlayerState && player.getPlayerState() === 1) }); out.setAttribute('aria-label', 'Remove: ' + v.title);
     const li = make('li', { className: v.id === playing ? 'on' : '' }, grip, link, out);
+    li.onpointerdown = e => { if (!e.target.closest('.i')) hold(e, v.id); };
     if (v.id === focusId) requestAnimationFrame(() => grip.focus());
     return li;
   }));
 }
+function reorder(a, b) { const next = queue.filter((_, i) => i !== a); next.splice(b, 0, queue[a]); save(next); }
 function move(a, b, focusId) {
   if (b < 0 || b >= queue.length) return;
-  const next = queue.filter((_, i) => i !== a); next.splice(b, 0, queue[a]); save(next); draw(focusId);
+  reorder(a, b); draw(focusId);
 }
-// Order changes only on release: while dragging, rows move with transforms. When the playlist itself changed
-// meanwhile (a video ended), the drag counts for nothing: its row numbers are no longer true.
+// A row lifts at once by its grip, or after HOLD ms anywhere else on it. A finger that moves before that is scrolling.
+const HOLD = 300;
+function hold(e, id) {
+  if (e.button) return;
+  const off = () => { clearTimeout(timer); removeEventListener('pointermove', moved); removeEventListener('pointerup', off); removeEventListener('pointercancel', off); };
+  const moved = m => { if (Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) > 8) off(); };
+  const timer = setTimeout(() => { off(); lift(e, id); }, HOLD);
+  addEventListener('pointermove', moved); addEventListener('pointerup', off); addEventListener('pointercancel', off);
+}
+// Once a row is lifted the finger moves the row, not the page.
+$('rows').addEventListener('touchmove', e => { if (dragging) e.preventDefault(); }, { passive: false });
+let dropped = false;  // from the release that ends a drag until the next press
+$('rows').addEventListener('touchend', e => { if (dropped) e.preventDefault(); }, { passive: false });  // no click after a drop
+$('rows').addEventListener('contextmenu', e => { if (dragging) e.preventDefault(); });
+// Order changes only on release: while dragging, rows move with transforms. `dragging` ends the drag under way without
+// a change; draw() calls it, because after the playlist itself changed (a video ended) the row numbers are no longer true.
+let dragging = null;
 function lift(e, id) {
-  if (e.button || $('rows').classList.contains('moving')) return;
-  e.preventDefault();
-  const rows = [...$('rows').children], before = queue, a = queue.findIndex(x => x.id === id), held = rows[a], y0 = e.clientY + scrollY;
+  const rows = [...$('rows').children], a = queue.findIndex(x => x.id === id), held = rows[a], y0 = e.clientY + scrollY;
+  // A row that was drawn again while it was being held is not under the finger any more: the page would scroll instead.
+  if (e.button || dragging || !held || !e.target.isConnected) return;
   const step = rows.length > 1 ? rows[1].offsetTop - rows[0].offsetTop : held.offsetHeight;
-  let b = a;
-  $('rows').classList.add('moving'); held.classList.add('held');
+  let b = a, settling = 0;
+  const float = dy => { held.style.transform = 'translateY(' + dy + 'px) scale(1.03)'; };
+  $('rows').classList.add('moving'); held.classList.add('held'); float(0);
   const onMove = m => {
     if (m.pointerId !== e.pointerId) return;
     m.preventDefault();
     const dy = Math.min((rows.length - 1 - a) * step, Math.max(-a * step, m.clientY + scrollY - y0));
-    held.style.transform = 'translateY(' + dy + 'px) scale(1.02)';
+    float(dy);
     b = Math.min(rows.length - 1, Math.max(0, Math.round(a + dy / step)));
     rows.forEach((n, i) => { if (n !== held) n.style.transform = i > a && i <= b ? 'translateY(' + -step + 'px)' : i < a && i >= b ? 'translateY(' + step + 'px)' : ''; });
   };
+  const deaf = () => { removeEventListener('pointermove', onMove); removeEventListener('pointerup', finish); removeEventListener('pointercancel', finish); };
+  // The click that follows the release must not play the row. The next press is a new one: its click counts.
+  const swallow = c => { c.preventDefault(); c.stopPropagation(); };
+  const clicks = () => { dropped = false; removeEventListener('click', swallow, true); removeEventListener('pointerdown', clicks, true); };
   const finish = m => {
     if (m.pointerId !== e.pointerId) return;
-    removeEventListener('pointermove', onMove); removeEventListener('pointerup', finish); removeEventListener('pointercancel', finish);
+    deaf(); dropped = true; addEventListener('click', swallow, true); addEventListener('pointerdown', clicks, true); setTimeout(clicks, 300);
     if (m.type === 'pointercancel') { b = a; rows.forEach(n => { if (n !== held) n.style.transform = ''; }); }
     held.classList.add('settle'); held.style.transform = 'translateY(' + (b - a) * step + 'px)';
-    setTimeout(() => { $('rows').classList.remove('moving'); if (queue === before) move(a, b); else draw(); }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 170);
+    if (b !== a) reorder(a, b);  // saved at once: whatever happens while the row settles, the new order is kept
+    settling = setTimeout(() => draw(), matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 170);
   };
+  dragging = () => { deaf(); clearTimeout(settling); $('rows').classList.remove('moving'); dragging = null; };
   addEventListener('pointermove', onMove, { passive: false }); addEventListener('pointerup', finish); addEventListener('pointercancel', finish);
 }
 
