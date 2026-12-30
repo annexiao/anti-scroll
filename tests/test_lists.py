@@ -103,3 +103,10 @@ def test_a_creator_without_a_list_does_not_hide_the_others(tmp_path, listing, mo
     assert build.main(tmp_path) == 0
     text = (page / "videos.js").read_text()
     assert '"name":"A"' in text and '"name":"B"' not in text and "</script>" not in text
+
+
+def test_how_many_videos_are_fetched():
+    line = lambda **c: creators.fetch_line({"key": "a", "id": "UCx", "watch": "long", "show": 20, **c})  # noqa: E731
+    assert line() == "a UCx videos 300"
+    assert line(show="all") == "a UCx videos 1000"
+    assert line(watch="shorts") == line(watch="shorts", show="all") == "a UCx shorts 20"

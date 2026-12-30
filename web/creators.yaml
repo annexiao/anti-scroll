@@ -6,7 +6,8 @@
 #   id      youtube: the channel id (starts with UC; on the channel page: ...more > Share channel > Copy channel ID)
 #           instagram: the username
 #   watch   youtube: long | shorts      instagram: reels
-#   show    20, or all (youtube only)
+#   show    20, or all (youtube only). Of long videos, 20 fetches the newest 300 and all the newest 1000;
+#           Shorts and Reels are always the newest 20
 #   listed  false = keep the record here, leave it off the page
 #   note    optional, for yourself; never shown
 #   play    instagram only. here = plays in the page; instagram = a tap opens Instagram

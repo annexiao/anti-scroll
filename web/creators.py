@@ -1,6 +1,6 @@
 """Read creators.yaml, the one place a creator is defined.
 
-    python creators.py     print the YouTube creators to fetch, one per line: <key> <channel id> <videos|shorts>
+    python creators.py     print the YouTube creators to fetch, one per line: <key> <channel id> <videos|shorts> <how many>
 
 Needs PyYAML: `uv run --python 3.12 --no-project --with pyyaml python web/creators.py` (refresh.sh does this).
 """
@@ -13,6 +13,10 @@ import yaml
 
 FILE = Path(__file__).resolve().parent / "creators.yaml"
 WATCH = {"youtube": {"long", "shorts"}, "instagram": {"reels"}}
+# How many videos fetch.sh asks YouTube for. A page holds about 30, so 300 is 10 requests: the page lists 20 of
+# them, and "most viewed" and the search look through all. Only a creator shown whole is worth more.
+FETCH = {"all": 1000, 20: 300}  # long videos, by `show`
+SHORTS = 20  # a Shorts listing: only the newest, one request
 FIELDS = {"key", "name", "source", "id", "watch", "show", "listed", "note", "play"}
 
 
@@ -63,6 +67,12 @@ def load() -> list[dict]:
     return records
 
 
+def fetch_line(c: dict) -> str:
+    """What fetch.sh reads for one YouTube creator: <key> <channel id> <videos|shorts> <how many>."""
+    tab, most = ("shorts", SHORTS) if c["watch"] == "shorts" else ("videos", FETCH[c["show"]])
+    return f"{c['key']} {c['id']} {tab} {most}"
+
+
 def listed() -> list[dict]:
     """The creators that are on the page: everything not marked `listed: false`."""
     return [c for c in load() if c.get("listed", True)]
@@ -87,4 +97,4 @@ if __name__ == "__main__":
         sys.exit(text if text.startswith("creators.yaml") else f"creators.yaml cannot be read: {text}")
     for c in found:
         if c["source"] == "youtube":
-            print(c["key"], c["id"], "shorts" if c["watch"] == "shorts" else "videos")
+            print(fetch_line(c))

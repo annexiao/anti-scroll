@@ -36,7 +36,16 @@ li+li{border-top:1px solid var(--line)}
 .i[aria-pressed=true]{color:var(--hotink);font-size:20px;font-weight:700}
 /* The playlist button and the sleep button sit at the bottom of the screen, in reach of a thumb. */
 .b.entry{position:fixed;z-index:5;left:max(20px,calc(50% - 300px));right:max(20px,calc(50% - 300px));bottom:max(14px,env(safe-area-inset-bottom));min-height:60px;justify-content:space-between;font-size:19px;border:2px solid var(--group);border-radius:18px;background:var(--bg);box-shadow:0 4px 16px rgba(0,0,0,.16)}
-h3{margin:32px 0 0;font-size:19px;font-weight:600}
+#history{margin-top:24px}
+.seek{position:relative;margin-bottom:8px}
+#q{display:block;width:100%;height:48px;padding:0 48px 0 16px;border:1px solid var(--group);border-radius:14px;background:#f4f8ea;color:inherit;font:inherit;-webkit-appearance:none;appearance:none}
+#q::placeholder{color:var(--mute);opacity:1}
+#q::-webkit-search-cancel-button{-webkit-appearance:none;display:none}
+#clear{position:absolute;top:2px;right:2px}
+#places{flex-wrap:wrap}
+#bar{display:flex;align-items:center;gap:8px}
+#allseen{flex:none}
+#fresh{margin-left:auto}
 #pinned{margin-bottom:12px;border-bottom:1px solid var(--line)}
 /* Pinned videos: small covers side by side. */
 #pinned ul{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:12px 0 8px}
@@ -114,7 +123,10 @@ h2{font-size:17px;font-weight:500;line-height:1.45;margin:0;overflow-wrap:anywhe
 <body>
 <main>
 <div id="list"><a class="b entry" href="#queue"><span>Playlist</span><span class="t" id="count"></span></a>
-<div id="fresh" hidden><span class="t" id="when" role="status"></span><button class="i" id="renew" type="button" aria-label="Refresh the list"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.600-5.900"/><path d="M20 4v5h-5"/></svg></button></div>
+<div class="seek"><input id="q" type="search" placeholder="Search creators and videos" aria-label="Search creators and videos" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"><button class="i" id="clear" type="button" aria-label="Clear the search" hidden>×</button></div>
+<div class="sorts" id="places" hidden></div>
+<div id="bar"><button class="sort" id="allseen" type="button" hidden>Mark all as seen</button>
+<div id="fresh" hidden><span class="t" id="when" role="status"></span><button class="i" id="renew" type="button" aria-label="Refresh the list"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.600-5.900"/><path d="M20 4v5h-5"/></svg></button></div></div>
 <section id="pinned" aria-label="Pinned" hidden><ul></ul></section></div>
 <div id="watch" hidden>
 <a class="b back" href="#">‹ Back to the list</a>
@@ -143,9 +155,9 @@ h2{font-size:17px;font-weight:500;line-height:1.45;margin:0;overflow-wrap:anywhe
 <button class="b" id="cancel" hidden>Cancel the timer</button>
 </div>
 <ul id="rows"></ul>
-<h3>Recently played</h3>
+<details id="history"><summary>Recently played</summary>
 <p class="t" id="nopast">Videos you have played show up here</p>
-<ul id="past"></ul>
+<ul id="past"></ul></details>
 </div>
 </div>
 </main>
@@ -166,7 +178,7 @@ const stored = (key, empty) => { try { return JSON.parse(localStorage.getItem(ke
 const monthDay = d => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 
 // The playlist keeps whole items, so one stays playable after its creator's list has moved on.
-let queue = stored('queue', []);
+let queue = stored('queue', []).filter(Boolean);
 const has = id => queue.some(x => x.id === id);
 // Play history: the last HISTORY videos that actually started playing, newest first.
 // Whole items are kept, like the playlist, so one stays playable after its creator's list has moved on.
@@ -194,9 +206,9 @@ function save(next) {
   document.querySelectorAll('[data-add]').forEach(b => { const on = has(b.dataset.add); b.setAttribute('aria-pressed', on); b.textContent = on ? '✓' : '＋'; });
 }
 const card = (v, href, sub) => make('a', { className: 'v', href }, make('img', { loading: 'lazy', alt: '', draggable: false, width: 112, height: 63, src: v.ig ? v.thumb || '' : 'https://i.ytimg.com/vi/' + v.id + '/mqdefault.jpg' }), make('div', {}, make('h2', { textContent: v.title }), make('div', { className: 't', textContent: sub })));
-// The ＋ / ✓ beside a video: puts it at the end of the playlist, or takes it out again. save() redraws every one of them.
+// The ＋ / ✓ beside a video: puts it at the top of the playlist, or takes it out again. save() redraws every one of them.
 function adder(v) {
-  const b = make('button', { className: 'i', type: 'button', textContent: has(v.id) ? '✓' : '＋', onclick: () => save(has(v.id) ? queue.filter(x => x.id !== v.id) : [...queue, v]) });
+  const b = make('button', { className: 'i', type: 'button', textContent: has(v.id) ? '✓' : '＋', onclick: () => save(has(v.id) ? queue.filter(x => x.id !== v.id) : [v, ...queue]) });
   b.dataset.add = v.id; b.setAttribute('aria-pressed', has(v.id)); b.setAttribute('aria-label', 'Playlist: ' + v.title);
   return b;
 }
@@ -232,35 +244,102 @@ function news(c) {
 }
 let byViews = localStorage.getItem('sort') === 'views';
 const views = n => new Intl.NumberFormat('en', { notation: 'compact' }).format(n) + ' views';
+// One row of a creator's list. `named` = also say whose video it is (search results).
+function line(c, v, named) {
+  if (v.ig) {
+    // An Instagram Reel: no playlist button (the playlist moves on when YouTube's player says a video ended;
+    // Instagram's embed says nothing). A Reel marked `out` cannot play here: its row opens Instagram.
+    const row = card(v, v.out ? v.ig : '#' + v.id, [named ? c.name : '', when(v), v.out ? 'opens Instagram ↗' : ''].filter(Boolean).join(' · '));
+    row.classList.add('up'); if (v.out) { row.target = '_blank'; row.rel = 'noopener'; }
+    return make('li', {}, row);
+  }
+  const sub = [v.who || (named ? c.name : ''), v.seconds ? clock(v.seconds) : '', when(v), !named && byViews && v.views ? views(v.views) : ''];
+  return make('li', {}, card(v, '#' + v.id, sub.filter(Boolean).join(' · ')), adder({ id: v.id, title: v.title, seconds: v.seconds, who: v.who || c.name, short: v.short }));
+}
+// One of a row of choices; `on` = the chosen one.
+const chip = (textContent, on, onclick) => { const b = make('button', { className: 'sort', type: 'button', textContent, onclick }); b.setAttribute('aria-pressed', on); return b; };
 function fill(box, c) {
   const order = (byViews && c.videos.some(v => v.views) ? [...c.videos].sort((a, b) => (b.views || 0) - (a.views || 0)) : c.videos).slice(0, c.whole ? undefined : PER_CREATOR);
-  const pick = (label, on) => { const b = make('button', { className: 'sort', type: 'button', textContent: label, onclick: () => { byViews = on; localStorage.setItem('sort', on ? 'views' : 'new'); document.querySelectorAll('details[open]').forEach(d => d.fill()); } }); b.setAttribute('aria-pressed', byViews === on); return b; };
+  const pick = (label, on) => chip(label, byViews === on, () => { byViews = on; localStorage.setItem('sort', on ? 'views' : 'new'); document.querySelectorAll('#list details[open]').forEach(d => d.fill()); });
   // A creator whose list carries no view counts (Shorts) has only one order: no buttons.
   const counted = c.videos.some(v => v.views);
-  box.replaceChildren(...(counted ? [make('div', { className: 'sorts' }, pick('Newest', false), pick('Most viewed', true))] : []), make('ul', {}, ...order.map(v => {
-    if (v.ig) {
-      // An Instagram Reel: no playlist button (the playlist moves on when YouTube's player says a video ended;
-      // Instagram's embed says nothing). A Reel marked `out` cannot play here: its row opens Instagram.
-      const row = card(v, v.out ? v.ig : '#' + v.id, when(v) + (v.out ? ' · opens Instagram ↗' : ''));
-      row.classList.add('up'); if (v.out) { row.target = '_blank'; row.rel = 'noopener'; }
-      return make('li', {}, row);
-    }
-    const row = card(v, '#' + v.id, [v.who, v.seconds ? clock(v.seconds) : '', when(v), byViews && v.views ? views(v.views) : ''].filter(Boolean).join(' · '));
-    return make('li', {}, row, adder({ id: v.id, title: v.title, seconds: v.seconds, who: v.who || c.name, short: v.short }));
-  })));
+  box.replaceChildren(...(counted ? [make('div', { className: 'sorts' }, pick('Newest', false), pick('Most viewed', true))] : []), make('ul', {}, ...order.map(v => line(c, v))));
 }
 // Creators arrive already in order, the one with the newest video first: build.py sorts them.
-CREATORS.forEach(c => {
+// The button that clears every red count is there only while there is one.
+const flags = () => { $('allseen').hidden = !$('list').querySelector('.new'); };
+const blocks = CREATORS.map(c => {
   // A creator this device has no record of starts with the last day's videos as new.
   if (!stored('known', {})[c.name]) know(c, c.videos.filter(v => !(v.at * 1000 > Date.now() - 864e5)));
   const n = news(c), head = make('summary', {}, make('span', { textContent: c.name }));
   if (n) { const b = make('span', { className: 'new', role: 'img', textContent: n < PER_CREATOR ? n : PER_CREATOR + '+' }); b.setAttribute('aria-label', b.textContent + ' new'); head.append(b); }
   const box = make('div'), d = make('details', {}, head, box);
   d.fill = () => fill(box, c);
-  d.addEventListener('toggle', () => { if (d.open) { d.fill(); know(c, c.videos); head.querySelector('.new')?.remove(); } else box.replaceChildren(); });
+  d.addEventListener('toggle', () => { if (d.open) { d.fill(); know(c, c.videos); head.querySelector('.new')?.remove(); flags(); } else box.replaceChildren(); });
   $('list').append(d);
+  return { c, d };
 });
-$('list').append(make('div', { className: 'end', textContent: 'The end' }));
+$('allseen').onclick = () => { for (const { c, d } of blocks) { know(c, c.videos); d.querySelector('.new')?.remove(); } flags(); };
+flags();
+$('list').append(make('ul', { id: 'hits', hidden: true }), make('div', { className: 'end', id: 'end' }));
+
+// Search. Every word must match; a video needs at least one of them in its title, so a creator's name alone
+// lists the creator and not all of their videos. The words and the chosen place are kept in the address (?q= ?in=).
+const HITS = 50;
+const asked = new URLSearchParams(location.search);
+let place = ['who', 'video'].includes(asked.get('in')) ? asked.get('in') : '';
+const plain = t => String(t).normalize('NFKC').toLowerCase();
+// The fewest characters skipped when the letters of `w` appear in `text` in order (辣椒肉 in 辣椒炒肉: 1), or -1.
+// A Chinese word may skip as many characters as it has; a Latin one a quarter of that, or short words match everything.
+function skipped(w, text) {
+  const room = Math.floor(/[^\x00-\x7f]/.test(w) ? w.length : w.length / 4);
+  let best = -1;
+  if (w.length > 1 && room) for (let from = text.indexOf(w[0]); from >= 0; from = text.indexOf(w[0], from + 1)) {
+    let at = from;
+    for (let i = 1; i < w.length && at >= 0; i++) at = text.indexOf(w[i], at + 1);
+    if (at < 0) break;
+    const gap = at - from + 1 - w.length;
+    if (gap <= room && (best < 0 || gap < best)) best = gap;
+  }
+  return best;
+}
+function points(w, text) {
+  if (text.includes(w)) return 100;
+  const gap = skipped(w, text);
+  return gap < 0 ? 0 : Math.max(45, 60 - 5 * gap);
+}
+const listed = new Set(CREATORS.flatMap(c => c.videos.map(v => v.id)));
+const pool = [...PINNED.filter(v => !listed.has(v.id)).map(v => ({ c: { name: v.who || '' }, v })), ...CREATORS.flatMap(c => c.videos.map(v => ({ c, v })))]
+  .map(x => ({ ...x, title: plain(x.v.title), name: plain(x.c.name) }));
+function search() {
+  const text = $('q').value.trim(), words = plain(text).split(/\s+/).filter(Boolean), on = words.length > 0;
+  if (!on) place = '';
+  const whose = new Set(on ? blocks.filter(({ c }) => words.every(w => points(w, plain(c.name)))) : []);
+  const found = !on ? [] : pool.map(x => {
+    const title = words.map(w => points(w, x.title)), best = title.map((p, i) => Math.max(p, x.name.includes(words[i]) ? 40 : 0));
+    return { ...x, score: title.some(Boolean) && best.every(Boolean) ? best.reduce((a, b) => a + b) : 0 };
+  }).filter(x => x.score).sort((a, b) => b.score - a.score || (b.v.at || 0) - (a.v.at || 0));
+  const shown = place === 'who' ? [] : found.slice(0, HITS), people = place === 'video' ? 0 : whose.size;
+  for (const b of blocks) b.d.hidden = on && (place === 'video' || !whose.has(b));
+  $('pinned').hidden = on || !PINNED.length; $('bar').hidden = on; $('clear').hidden = !$('q').value;
+  $('hits').hidden = !shown.length; $('hits').replaceChildren(...shown.map(x => line(x.c, x.v, true)));
+  $('places').hidden = !place && !(whose.size && found.length);  // one kind only: nothing to choose
+  $('places').replaceChildren(...[['', 'All', whose.size + found.length], ['who', 'Creators', whose.size], ['video', 'Videos', found.length]].filter(([key, , n]) => n || key === place).map(([key, label, n]) => chip(label + ' ' + n, key === place, () => { place = key; look(); })));
+  $('end').textContent = !on ? 'The end' : !people && !shown.length ? 'Nothing found' : found.length > shown.length && shown.length ? 'The best ' + HITS + ' of ' + found.length : '';
+  const url = new URL(location.href);
+  for (const [key, value] of [['q', text], ['in', place]]) if (value) url.searchParams.set(key, value); else url.searchParams.delete(key);
+  if (url.href !== location.href) try { history.replaceState(null, '', url); } catch { /* Safari allows 100 changes in 30 s: the address catches up later */ }
+}
+const look = () => { search(); float(); };
+function wipe() { $('q').value = ''; look(); $('q').focus(); }
+// While a Chinese word is still being composed the box holds its pinyin: wait for the word.
+$('q').oninput = e => { if (!e.isComposing) look(); };
+$('q').addEventListener('compositionend', look);
+// 229 = Safari's Return or Escape that ended the composing; it arrives after compositionend.
+$('q').onkeydown = e => { if (e.isComposing || e.keyCode === 229) return; if (e.key === 'Escape') { e.preventDefault(); wipe(); } else if (e.key === 'Enter') $('q').blur(); };
+$('clear').onclick = wipe;
+$('q').value = asked.get('q') || '';
+search();
 
 // The refresh button. Only server.py answers /refresh; from any other web server the button stays hidden.
 const day = t => { const d = new Date(t * 1000), n = new Date(); return (d.toDateString() === n.toDateString() ? 'today ' : monthDay(d) + ' ') + clock12(d); };
@@ -270,8 +349,8 @@ async function renew(start) {
   try { const r = await fetch('refresh', start ? { method: 'POST', headers: { 'X-Channels': '1' } } : {}); if (!r.ok) return; s = await r.json(); } catch { return; }
   if (typeof s.updated !== 'number') return;
   $('fresh').hidden = false;
-  // A list newer than the one this page loaded means a refresh finished: show it, but never while a video is open.
-  if (renewed !== null && !s.running && s.updated > renewed) { if ($('list').hidden) setTimeout(renew, 5000); else location.reload(); return; }
+  // A list newer than the one this page loaded means a refresh finished: show it, but never while a video is open or a search is being typed.
+  if (renewed !== null && !s.running && s.updated > renewed) { if ($('list').hidden || document.activeElement === $('q')) setTimeout(renew, 5000); else location.reload(); return; }
   if (renewed === null) renewed = s.updated;
   $('renew').classList.toggle('busy', s.running); $('renew').disabled = s.running || !s.ready;
   const at = 'Updated ' + day(s.updated), minutes = Math.ceil(s.wait / 60);
@@ -284,7 +363,7 @@ async function renew(start) {
 // Floating buttons on the list page and the playlist page: jump to the top or the bottom; on the list page also
 // fold the creator being read. Nothing may be drawn over the player, so on the playlist page they are hidden
 // whenever they would touch it, and while the sleep picker is open.
-const reading = () => [...document.querySelectorAll('details[open]')].find(d => { const r = d.getBoundingClientRect(); return r.top < 0 && r.bottom > innerHeight / 2; });
+const reading = () => [...document.querySelectorAll('#list details[open]')].find(d => { const r = d.getBoundingClientRect(); return r.top < 0 && r.bottom > innerHeight / 2; });
 function float() {
   const q = !$('queue').hidden && !$('watch').hidden, box = $('float'), root = document.documentElement;
   // On the playlist page they sit above the sleep bar, whose height changes (the cancel button comes and goes).
@@ -327,7 +406,7 @@ function tick() {
   if (!stopAt) return;
   if (Date.now() < stopAt) { $('left').textContent = clock12(stopAt) + ' stop, ' + Math.ceil((stopAt - Date.now()) / 60000) + ' min left'; return; }
   if (player && player.pauseVideo) player.pauseVideo();
-  hushed = turn;
+  rested = Date.now(); hushed = turn;
   arm(0); $('left').textContent = 'Time is up, stopped';
 }
 setInterval(tick, 1000);
@@ -369,7 +448,10 @@ function stageOn(on) { $('stage').hidden = !on; $('done').hidden = on; }
 function fresh() { $('err').textContent = ''; $('out').hidden = true; }
 // Every choice of what to play takes the next number, and so does leaving the page. Something that was still loading
 // under an older number gives up. `hushed` = the number the sleep timer stopped: that one may appear, but not start.
-let turn = 0, hushed = 0;
+// `rested` = when the timer stopped the sound: from then on the playlist may still move on, but silently, until
+// something is played by hand. A player that was still loading reports "playing" late: within LATE ms that is not a hand.
+const LATE = 5000;
+let turn = 0, hushed = 0, rested = 0;
 const quit = () => { turn++; };
 async function build(id, play) {
   playing = id; stageOn(true); $('stage').classList.toggle('tall', isShort(id));
@@ -398,31 +480,44 @@ function go(id, play) {
   player[play ? 'loadVideoById' : 'cueVideoById']({ videoId: id, startSeconds: from(id) });
   draw();
 }
+// What plays after `id`: the next one down, and after the last one the top again, where new additions are put while
+// something plays. A video that could not be played is passed over, or a list of only those would go round forever.
+const broken = new Set();
+function following(id) {
+  const at = queue.findIndex(x => x.id === id);
+  return [...queue.slice(at + 1), ...queue.slice(0, Math.max(0, at))].find(x => !broken.has(x.id));
+}
 function leave(id, play) {
-  const at = queue.findIndex(x => x.id === id), next = queue[at + 1];
+  const next = following(id);
   save(queue.filter(x => x.id !== id));
-  if (id === playing) { if (next) go(next.id, play); else { drop(); stageOn(false); } }
+  if (id === playing) { if (next) go(next.id, play); else { drop(); stageOn(false); if (queue.length) $('err').textContent = 'The rest cannot be played here.'; } }
   draw();
 }
 function changed(e) {
-  const due = stopAt && Date.now() >= stopAt;
   tick();
-  if (e.data === 1) { fresh(); remember(playing); if (inQueue()) drawPast(); }
+  if (e.data === 1 && Date.now() - rested < LATE) { if (player && player.pauseVideo) player.pauseVideo(); return; }
+  if (e.data === 1) { rested = 0; fresh(); remember(playing); if (inQueue()) drawPast(); }
   if (e.data !== 0) return;
   localStorage.removeItem(keep(playing));
-  if (inQueue()) leave(playing, !due); else stageOn(false);
+  if (inQueue()) leave(playing, !rested); else stageOn(false);
 }
 function failed(e) {
-  const id = playing, bad = queue.find(x => x.id === id), next = inQueue() && queue[queue.findIndex(x => x.id === id) + 1];
-  if (next) go(next.id, true);
+  tick();  // a timer that just ran out counts before the next video may start
+  const id = playing, bad = queue.find(x => x.id === id);
+  broken.add(id);
+  const next = inQueue() && following(id);
+  if (next) go(next.id, !rested);
   $('err').textContent = inQueue() && bad
     ? '"' + bad.title + '" cannot be played here' + (next ? ', skipped to the next one.' : '.')
     : 'This video cannot be played here (YouTube error ' + e.data + ').';
   $('out').textContent = 'Open in YouTube'; $('out').href = 'https://www.youtube.com/watch?v=' + id; $('out').hidden = false;
 }
 
-// The history sits under the playlist, always shown: a video that played out while you were asleep can be put back.
-// ＋ puts a row back at the end of the playlist; ✓ takes it out again.
+// The history sits under the playlist, its heading always shown: a video that played out while you were asleep can be put back.
+// ＋ puts a row back at the top of the playlist; ✓ takes it out again.
+// Folded until it is opened; this device remembers which.
+$('history').open = localStorage.getItem('history') === 'open';
+$('history').addEventListener('toggle', () => localStorage.setItem('history', $('history').open ? 'open' : 'folded'));
 function drawPast() {
   $('nopast').hidden = !!seen.length;
   $('past').replaceChildren(...seen.map(v => {
@@ -430,7 +525,7 @@ function drawPast() {
     add.setAttribute('aria-pressed', on); add.setAttribute('aria-label', 'Playlist: ' + v.title);
     add.onclick = () => {
       if (has(v.id)) { leave(v.id, !!player && player.getPlayerState && player.getPlayerState() === 1); return; }
-      save([...queue, v]);
+      save([v, ...queue]);
       if (!playing) build(queue[0].id);
       draw();
     };
@@ -445,7 +540,7 @@ function draw(focusId) {
     const grip = make('button', { className: 'i grip', type: 'button', textContent: '⠿' }); grip.setAttribute('aria-label', 'Drag to sort, or use the up and down keys: ' + v.title);
     grip.onpointerdown = e => lift(e, v.id);
     grip.onkeydown = e => { const d = { ArrowUp: -1, ArrowDown: 1 }[e.key]; if (d) { e.preventDefault(); const i = queue.findIndex(x => x.id === v.id); move(i, i + d, v.id); } };
-    const link = card(v, '#queue', (v.seconds ? clock(v.seconds) + ' · ' : '') + v.who); link.onclick = e => { e.preventDefault(); if (v.id !== playing) { fresh(); go(v.id, true); } };
+    const link = card(v, '#queue', (v.seconds ? clock(v.seconds) + ' · ' : '') + v.who); link.onclick = e => { e.preventDefault(); if (v.id !== playing) { fresh(); broken.delete(v.id); rested = 0; go(v.id, true); } };
     const out = make('button', { className: 'i', type: 'button', textContent: '×', onclick: () => leave(v.id, !!player && player.getPlayerState && player.getPlayerState() === 1) }); out.setAttribute('aria-label', 'Remove: ' + v.title);
     const li = make('li', { className: v.id === playing ? 'on' : '' }, grip, link, out);
     if (v.id === focusId) requestAnimationFrame(() => grip.focus());
@@ -456,11 +551,12 @@ function move(a, b, focusId) {
   if (b < 0 || b >= queue.length) return;
   const next = queue.filter((_, i) => i !== a); next.splice(b, 0, queue[a]); save(next); draw(focusId);
 }
-// Order changes only on release: while dragging, rows move with transforms.
+// Order changes only on release: while dragging, rows move with transforms. When the playlist itself changed
+// meanwhile (a video ended), the drag counts for nothing: its row numbers are no longer true.
 function lift(e, id) {
   if (e.button || $('rows').classList.contains('moving')) return;
   e.preventDefault();
-  const rows = [...$('rows').children], a = queue.findIndex(x => x.id === id), held = rows[a], y0 = e.clientY + scrollY;
+  const rows = [...$('rows').children], before = queue, a = queue.findIndex(x => x.id === id), held = rows[a], y0 = e.clientY + scrollY;
   const step = rows.length > 1 ? rows[1].offsetTop - rows[0].offsetTop : held.offsetHeight;
   let b = a;
   $('rows').classList.add('moving'); held.classList.add('held');
@@ -477,13 +573,13 @@ function lift(e, id) {
     removeEventListener('pointermove', onMove); removeEventListener('pointerup', finish); removeEventListener('pointercancel', finish);
     if (m.type === 'pointercancel') { b = a; rows.forEach(n => { if (n !== held) n.style.transform = ''; }); }
     held.classList.add('settle'); held.style.transform = 'translateY(' + (b - a) * step + 'px)';
-    setTimeout(() => { $('rows').classList.remove('moving'); move(a, b); }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 170);
+    setTimeout(() => { $('rows').classList.remove('moving'); if (queue === before) move(a, b); else draw(); }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 170);
   };
   addEventListener('pointermove', onMove, { passive: false }); addEventListener('pointerup', finish); addEventListener('pointercancel', finish);
 }
 
 function route() {
-  tick(); drop(); show(false); fresh(); $('cancel').hidden = !stopAt; tick();
+  tick(); drop(); show(false); fresh(); broken.clear(); $('cancel').hidden = !stopAt; tick();
   const id = location.hash.slice(1), q = inQueue(), v = !q && id && find(id);
   $('list').hidden = !!v || q; $('watch').hidden = !v && !q; $('single').hidden = q; $('queue').hidden = !q;
   float();

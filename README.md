@@ -15,9 +15,12 @@ I tried relying on willpower. That didn't work. So I built my own website.
 ## What it does
 
 - **Only the creators you pick.** You can actually scroll to the end.
-- **Creators with new videos move to the top.** The red number tells you how many new videos they have.
+- **Creators with new videos move to the top.** The red number tells you how many new videos they have. Tap "Mark all as seen" to clear all the red numbers at once.
+- **Search for creators and video titles.** The search box is at the top of the list. Leave out a letter or a character and you can still find what you're looking for. It won't correct wrong or swapped letters.
+- **Search and "Most viewed" go beyond what's on the page.** If you've set a creator to show 20 videos, both look through their newest 300 long videos. With `show: all`, they look through the newest 1,000. For Shorts and Instagram Reels, it's always the newest 20.
 - **Pin a few favorites at the top.** Mine are rain sounds for white noise, a stretching routine, and a yoga session. Pick your own or leave the space empty.
-- **Make a playlist.** Videos you've played show up under "Recently played." You can add them back to the playlist.
+- **Make a playlist.** New videos you add go to the top. Each video leaves the playlist when it finishes. After the last video, playback goes back to the top if there are any videos left. Once the playlist is empty, playback stops.
+- **Tap "Recently played" to see what you've played.** It's collapsed by default. You can add videos back to the playlist.
 - **Refreshes daily** as long as `start.sh` is running. You can also refresh manually every 30 minutes, or right away if you've changed your list of creators.
 - **Sleep timer.** Tap the sleeping cat to tell it when to stop playing.
 - Works on your phone and computer.
