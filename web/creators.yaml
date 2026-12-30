@@ -12,6 +12,10 @@
 #   note    optional, for yourself; never shown
 #   play    instagram only. here = plays in the page; instagram = a tap opens Instagram
 #           (for a profile that Instagram does not show to people who are not logged in)
+# How many times a day the list refreshes by itself, spread evenly: 1 to 12. One of them reads every channel's list
+# again (up to the numbers under `show`), the others only its newest videos. More often means more requests, and a greater chance that YouTube asks for a pause.
+refreshes_per_day: 1
+
 creators:
   - {key: yc, name: Y Combinator, source: youtube, id: UCcefcZRL2oaA_uBNeo5UOWg, watch: long, show: 20}
   - {key: ape, name: Apefully, source: youtube, id: UC6Rv21-QX2vfSFXSVeOhPEA, watch: long, show: 20}

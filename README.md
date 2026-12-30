@@ -21,7 +21,7 @@ I tried relying on willpower. That didn't work. So I built my own website.
 - **Pin a few favorites at the top.** Mine are rain sounds for white noise, a stretching routine, and a yoga session. Pick your own or leave the space empty.
 - **Make a playlist.** New videos you add go to the top. Each video leaves the playlist when it finishes. After the last video, playback goes back to the top if there are any videos left. Once the playlist is empty, playback stops.
 - **Tap "Recently played" to see what you've played.** It's collapsed by default. You can add videos back to the playlist.
-- **Refreshes daily** as long as `start.sh` is running. You can also refresh manually every 30 minutes, or right away if you've changed your list of creators.
+- **Choose how often the list refreshes.** As long as `start.sh` is running, the list refreshes automatically 1 to 12 times a day, once by default. One refresh a day reads each creator's list again, up to the numbers above. The others only check for the newest videos. More frequent refreshes mean more requests to YouTube, and YouTube may block them for a while. You can also refresh manually every 30 minutes, or right away if you've changed your list of creators.
 - **Sleep timer.** Tap the sleeping cat to tell it when to stop playing.
 - Works on your phone and computer.
 
@@ -67,6 +67,7 @@ Edit [web/creators.yaml](web/creators.yaml). It comes with examples.
 
 - `creators` lists the creators you want to watch.
 - `pinned` lists the YouTube videos at the top of the page. Delete the whole `pinned` list if you don't want any.
+- `refreshes_per_day` sets how many times a day the list refreshes automatically. Pick a number from 1 to 12. The default is 1.
 
 Save the file and click the refresh button on the page.
 

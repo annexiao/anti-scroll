@@ -1,4 +1,4 @@
-"""The page's web server: the files in public/, the "refresh the list" button, and one refresh a day.
+"""The page's web server: the files in public/, the "refresh the list" button, and the refreshes in between.
 
     GET  /refresh   -> {"running": bool, "updated": <when videos.js was last written, epoch seconds, 0 = never>,
                         "wait": <seconds until a refresh is allowed, 0 = now>, "failed": "<last problem or ''>"}
@@ -9,7 +9,7 @@
 The POST must carry the header `X-Channels: 1`, which a page on another site cannot send without a preflight this
 server never answers, so only this page's own button can start a refresh.
 When and how often a refresh may run is decided in one place, refresh.sh (`--check`); this file asks it.
-Standard library only.
+Needs PyYAML (for creators.py): start.sh supplies it.
 """
 
 import json
@@ -21,6 +21,8 @@ import time
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+from creators import refreshes_per_day
 
 HERE = Path(__file__).resolve().parent
 PUBLIC = HERE / "public"
@@ -58,16 +60,25 @@ def start() -> None:
     )
 
 
-def daily() -> None:
-    """Start a refresh when the last one began a day ago or more, or never. A computer that slept catches up."""
+def gap() -> float:
+    """Seconds between two refreshes. Read every time, so a change in creators.yaml needs no restart. While the file has
+    a mistake no refresh gets through anyway: refresh.sh stops and the page says why."""
+    try:
+        return DAY / refreshes_per_day()
+    except Exception:  # whatever is wrong with the file, the server must go on
+        return DAY
+
+
+def keep_fresh() -> None:
+    """Start a refresh when the last one began long enough ago, or never. A computer that slept catches up."""
     while True:
         try:
             last = int((STATE / "last-run").read_text())
         except (OSError, ValueError):
             last = 0
-        if time.time() - last >= DAY and state()["ready"]:
+        if time.time() - last >= gap() and state()["ready"]:
             start()
-        time.sleep(600)
+        time.sleep(60)
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -112,7 +123,7 @@ if __name__ == "__main__":
         server = ThreadingHTTPServer((HOST, PORT), partial(Handler, directory=str(PUBLIC)))
     except OSError as e:
         sys.exit(f"Port {PORT} on {HOST} cannot be used ({e.strerror}). Try another one: PORT=8800 ./start.sh")
-    threading.Thread(target=daily, daemon=True).start()
+    threading.Thread(target=keep_fresh, daemon=True).start()
     print(f"Open http://{'localhost' if HOST in ('127.0.0.1', '0.0.0.0') else HOST}:{PORT}   (Ctrl-C stops it)", flush=True)
     try:
         server.serve_forever()

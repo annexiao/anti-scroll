@@ -12,7 +12,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "web"))
 
 import build  # noqa: E402
 import creators  # noqa: E402
-from fetch_dates import load, read  # noqa: E402
+import server  # noqa: E402
+from fetch_dates import load, read, undated  # noqa: E402
+from merge import combine, merge  # noqa: E402
 
 GOOD = "{key: a, name: A, source: youtube, id: UCx, watch: long, show: 20}"
 
@@ -110,3 +112,43 @@ def test_how_many_videos_are_fetched():
     assert line() == "a UCx videos 300"
     assert line(show="all") == "a UCx videos 1000"
     assert line(watch="shorts") == line(watch="shorts", show="all") == "a UCx shorts 20"
+
+
+def test_a_short_listing_goes_on_top_of_the_stored_one():
+    old, new = ([{"id": i} for i in x] for x in ("cbxa", "dcb"))
+    ids = lambda es: "".join(e["id"] for e in es)  # noqa: E731
+    assert ids(merge(old, new)) == "dcbxa"
+    assert ids(merge([{"id": i} for i in "cgbad"], new)) == "dcbga", "an old video that comes back on top costs no other"
+    assert ids(merge([{"id": "z"}], new)) == "dcbz"
+    assert ids(merge([], new)) == "dcb"
+
+
+def test_videos_of_two_channels_are_never_mixed():
+    page = lambda url, *ids: {"webpage_url": url, "entries": [*({"id": i} for i in ids), None]}  # noqa: E731
+    assert [e["id"] for e in combine(page("/UCa/videos", "b", "a"), page("/UCa/videos", "c", "b"))["entries"]] == ["c", "b", "a"]
+    assert combine(page("/UCold/videos", "x"), page("/UCa/videos", "c")) == page("/UCa/videos", "c")
+
+
+def test_exact_dates_are_asked_only_for_a_creator_with_an_undated_video(tmp_path):
+    def stored(*entries):
+        (tmp_path / "a.json").write_text(json.dumps({"entries": list(entries)}))
+        return undated({"key": "a"}, {"x": 1}, tmp_path)
+    assert undated({"key": "a"}, {}, tmp_path), "no list yet"
+    assert not stored({"id": "x", "duration": 5}, {"id": "premiere"})
+    assert stored({"id": "y", "duration": 5}, {"id": "x", "duration": 5})
+    assert stored({"id": "s", "url": "https://www.youtube.com/shorts/s"})
+    assert not stored(*[{"id": "x", "duration": 5}] * 15, {"id": "old", "duration": 5}), "the feed only has 15"
+
+
+@pytest.mark.parametrize("text, times", [("", 1), ("refreshes_per_day: 6", 6), ("refreshes_per_day : 6", 6), ("refreshes_per_day: 12  # often", 12)])
+def test_refreshes_per_day(listing, text, times):
+    listing(f"{text}\ncreators:\n  - {GOOD}\n")
+    assert creators.refreshes_per_day() == times and server.gap() == 86400 / times
+
+
+@pytest.mark.parametrize("value", ["0", "13", "often", "true", "2.5"])
+def test_a_wrong_refreshes_per_day_is_reported_and_the_server_goes_on(listing, value):
+    listing(f"refreshes_per_day: {value}\ncreators:\n  - {GOOD}\n")
+    assert server.gap() == 86400
+    with pytest.raises(ValueError):
+        creators.refreshes_per_day()

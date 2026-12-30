@@ -1,12 +1,14 @@
 #!/bin/bash
-# Fetch every creator's list and rebuild web/public/videos.js. server.py runs this once a day and when the page's
+# Fetch every creator's list and rebuild web/public/videos.js. server.py runs this as often as
+# `refreshes_per_day` in creators.yaml says, and when the page's
 # refresh button is pressed; it can also be run by hand. The log is data/refresh.log.
 #
 #   refresh.sh            refresh, unless the last run was less than 30 minutes ago and creators.yaml is unchanged since
 #   refresh.sh --check    print whether a run may start now: `ok`, `running`, or `wait <seconds>`
 #   FORCE=1 refresh.sh    ignore the 30 minutes, and a pause after a bot check
 #
-# Go easy on the sites: one run asks YouTube for one page per 30 videos of every channel, seconds apart. When YouTube
+# Go easy on the sites: once a day a run asks YouTube for one page per 30 videos of every channel, seconds apart;
+# the other runs of that day ask for one page per channel. When YouTube
 # shows a bot check or says "too many requests", everything stops for 3 days. Do not shorten the waits.
 set -u
 export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$HOME/.cargo/bin"
@@ -15,10 +17,12 @@ STATE="$ROOT/data/refresh-state"; mkdir -p "$STATE"
 LOG="$ROOT/data/refresh.log"; GAP=1800; PAUSE=259200
 say() { echo "$(date '+%F %T') $*" >> "$LOG"; }
 now=$(date +%s)
+# A number kept in a file; 0 when there is none or the file was damaged (a power cut can leave it empty).
+number() { local n; n=$(cat "$STATE/$1" 2>/dev/null); case "$n" in "" | *[!0-9]*) echo 0 ;; *) echo "$n" ;; esac; }
 # How long until a run is allowed: 0 = now. The one place this is decided (server.py asks with --check).
 wait_for() {
   local until last w=0
-  until=$(cat "$STATE/blocked-until" 2>/dev/null || echo 0); last=$(cat "$STATE/last-run" 2>/dev/null || echo 0)
+  until=$(number blocked-until); last=$(number last-run)
   [ "$HERE/creators.yaml" -nt "$STATE/last-run" ] && last=0
   [ "$now" -lt "$until" ] && w=$((until - now))
   [ $((last + GAP - now)) -gt "$w" ] && w=$((last + GAP - now))
@@ -40,6 +44,16 @@ unlock() { rm -f "$STATE/lock/pid"; rmdir "$STATE/lock" 2>/dev/null; }
 mkdir "$STATE/lock" 2>/dev/null || { say "skip: another run is starting"; exit 0; }
 echo $$ > "$STATE/lock/pid"; trap unlock EXIT
 echo "$now" > "$STATE/last-run"
+# Once a day every channel is fetched in full; the runs in between read only its newest page (QUICK in fetch.sh).
+# In full again as soon as creators.yaml has changed. 23 hours, so that a run at the same time every day is the full one.
+# Noted before the fetch, so an edit during it counts as a change. If it cannot be noted, stay quick: never full every time.
+QUICK=1
+[ $((now - $(number last-full))) -ge 82800 ] && QUICK=0
+cmp -s "$HERE/creators.yaml" "$STATE/full-creators.yaml" || QUICK=0
+if [ $QUICK = 0 ]; then
+  { cp "$HERE/creators.yaml" "$STATE/full-creators.yaml" && echo "$now" > "$STATE/last-full"; } 2>/dev/null || { QUICK=1; say "PROBLEM: cannot write in $STATE"; }
+fi
+export QUICK
 # The page shows the text of the file `failed` until a run succeeds.
 trouble=""; also() { trouble="${trouble:+$trouble }$1"; say "PROBLEM: $1"; }
 pause() { echo $((now + PAUSE)) > "$STATE/blocked-until"; }
@@ -51,11 +65,11 @@ if ! v=$($YTDLP --version 2>&1); then
 fi
 say "start (yt-dlp $v)"
 
-out=$("$HERE/fetch.sh" 2>&1); youtube=$?; say "youtube rc=$youtube: $(line "$out")"
+out=$("$HERE/fetch.sh" 2>&1); youtube=$?; say "youtube quick=$QUICK rc=$youtube: $(line "$out")"
 case $youtube in
   0) ;;
   2) pause; also "YouTube showed a bot check: waiting 3 days." ;;
-  3) echo "$out" | head -1 > "$STATE/failed"; rm -f "$STATE/last-run"; exit 1 ;;
+  3) echo "$out" | head -1 > "$STATE/failed"; rm -f "$STATE/last-run" "$STATE/last-full"; exit 1 ;;
   *) also "YouTube: could not fetch $(names "$out")." ;;
 esac
 # Exact publish dates. A miss only makes some dates rougher: only "too many requests" counts as a problem.

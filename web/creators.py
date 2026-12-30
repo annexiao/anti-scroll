@@ -35,9 +35,13 @@ def _mapping(loader, node, deep=False):
 Strict.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _mapping)
 
 
+def document() -> dict:
+    return yaml.load(FILE.read_text(), Loader=Strict)
+
+
 def load() -> list[dict]:
     """Every record, checked: a typo in the file stops the run here instead of dropping a creator quietly."""
-    records = yaml.load(FILE.read_text(), Loader=Strict)["creators"]
+    records = document()["creators"]
     if not isinstance(records, list) or not all(isinstance(c, dict) for c in records):
         raise ValueError("creators.yaml: `creators` must be a list of records")
     keys = [c.get("key") for c in records]
@@ -78,9 +82,17 @@ def listed() -> list[dict]:
     return [c for c in load() if c.get("listed", True)]
 
 
+def refreshes_per_day() -> int:
+    """How often server.py refreshes the list by itself."""
+    n = document().get("refreshes_per_day", 1)
+    if type(n) is not int or not 1 <= n <= 12:
+        raise ValueError(f"creators.yaml: refreshes_per_day must be a whole number from 1 to 12, not {n!r}")
+    return n
+
+
 def pinned() -> list[dict]:
     """The YouTube videos at the top of the page, checked the same way."""
-    videos = yaml.load(FILE.read_text(), Loader=Strict).get("pinned") or []
+    videos = document().get("pinned") or []
     for v in videos:
         good = isinstance(v, dict) and re.fullmatch(r"[A-Za-z0-9_-]{11}", str(v.get("id"))) and isinstance(v.get("title"), str)
         if not good or set(v) - {"id", "title", "who", "seconds"}:
@@ -92,6 +104,7 @@ if __name__ == "__main__":
     try:
         found = listed()
         pinned()
+        refreshes_per_day()
     except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError) as e:
         text = " ".join(str(e).split())
         sys.exit(text if text.startswith("creators.yaml") else f"creators.yaml cannot be read: {text}")
