@@ -519,6 +519,21 @@ function changed(e) {
   localStorage.removeItem(keep(playing));
   if (inQueue()) leave(playing, !rested, playKey || undefined); else stageOn(false);
 }
+// Now and then YouTube starts a Short over by itself and never says that it ended (seen 2026-12-31). So the time is watched too:
+// from the last seconds straight back to the first ones, without a pause in between, is an end.
+let near = null;  // the video that was seen in its last seconds
+function watchEnd() {
+  if (!playing || !player || player.face || !player.getDuration || !player.getPlayerState) return;  // `face`: a sound file, which goes round on purpose
+  const s = player.getPlayerState(), t = player.getCurrentTime(), all = player.getDuration();
+  if (s === 3) return;
+  if (s !== 1 || !(all > 10)) { near = null; return; }
+  if (near !== playing || t >= 3) { near = t > all - 3 ? playing : null; return; }
+  near = null;
+  const id = playing; changed({ data: 0 });
+  if (playing === id && player && player.pauseVideo) player.pauseVideo();  // nothing follows: silence, as after a real end
+}
+setInterval(watchEnd, 1000);
+addEventListener('message', watchEnd);  // YouTube's player sends several a second, also on a locked phone
 function failed(e) {
   tick();  // a timer that just ran out counts before the next video may start
   const id = playing, bad = queue.find(x => x.id === id);

@@ -113,6 +113,13 @@ with sync_playwright() as p:
     # its first answer was an empty list; later its video is taken out and added again elsewhere
     S.QUEUE.unlink(missing_ok=True); early = Device(b, False); early.js("localStorage.clear()"); early.g.reload(); early.g.wait_for_timeout(350); early.add("A"); early.do("build(queue[0].id)"); early.js("P.playVideo()"); other.sync(); other.out("A"); other.add("A"); early.sync(); early.do("P.end()")
     ok("after an empty first answer too, only the entry that played leaves", server() == "A", server())
+    # YouTube starts a Short over without saying that it ended
+    S.QUEUE.unlink(); other.js("localStorage.clear()"); loop = Device(b, True); [loop.add(k) for k in "CBA"]; loop.do("build(queue[0].id)")
+    at = lambda t: loop.do(f"P.getDuration=()=>60;P.getCurrentTime=()=>{t};postMessage('x','*')")
+    loop.js("P.playVideo()"); at(30); at(1); ok("back to the start from the middle is a hand", loop.playing() == "A" and server() == "ABC", (loop.playing(), server()))
+    at(59); at(0.4); ok("from the end to the start: the next one", loop.playing() == "B" and server() == "BC", (loop.playing(), server()))
+    at(59); loop.js("P.pauseVideo()"); at(59); loop.js("P.s=1"); at(1); ok("after a pause it is a hand", loop.playing() == "B" and server() == "BC", (loop.playing(), server()))
+    loop.do("location.hash='#'+queue[0].id"); loop.js("P.playVideo()"); at(59); at(1); ok("outside the playlist it stops", loop.js("P.s") == 2 and server() == "BC", (loop.js("P.s"), server()))
     quiet.js("P.playVideo();log.length=0;stopAt=Date.now()-1;Storage.prototype.setItem=()=>{throw new DOMException('full','QuotaExceededError')};try{tick()}catch{}")
     ok("the sleep timer stops also when the phone's storage is full", quiet.js("P.s") == 2, quiet.js("P.s"))
     ok("no script errors", not (phone.errs + other.errs + second.errs + third.errs), phone.errs + other.errs)
