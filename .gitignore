@@ -4,6 +4,10 @@ web/public/videos.js
 web/public/videos.new
 web/public/ig/
 
+# The TV app: what the build makes, and your own signing key
+tv/build/
+tv/signing/
+
 __pycache__/
 .pytest_cache/
 .venv/

@@ -1,0 +1,16 @@
+[
+  {"name": "add goes to the top", "list": "AB", "change": {"op": "add", "video": "C"}, "then": "CAB"},
+  {"name": "add last goes to the bottom", "list": "AB", "change": {"op": "add", "video": "C", "last": true}, "then": "ABC"},
+  {"name": "a video already there is not added again", "list": "AB", "change": {"op": "add", "video": "B"}, "then": "AB"},
+  {"name": "first: a video removed since does not come back", "list": "A", "removed": "B", "change": {"op": "add", "video": "B", "first": true, "last": true}, "then": "A"},
+  {"name": "added by hand after it was removed", "list": "A", "removed": "B", "change": {"op": "add", "video": "B"}, "then": "BA"},
+  {"name": "remove", "list": "ABC", "change": {"op": "remove", "key": "B"}, "then": "AC"},
+  {"name": "remove an unknown one", "list": "ABC", "change": {"op": "remove", "key": "X"}, "then": "ABC"},
+  {"name": "move up", "list": "ABC", "change": {"op": "move", "key": "C", "before": "A"}, "then": "CAB"},
+  {"name": "move down", "list": "ABC", "change": {"op": "move", "key": "A", "before": "C"}, "then": "BAC"},
+  {"name": "move to the end", "list": "ABC", "change": {"op": "move", "key": "A", "before": null}, "then": "BCA"},
+  {"name": "move in front of itself", "list": "ABC", "change": {"op": "move", "key": "B", "before": "B"}, "then": "ABC"},
+  {"name": "move in front of one that is gone", "list": "ABC", "change": {"op": "move", "key": "A", "before": "X"}, "then": "ABC"},
+  {"name": "move one that is gone", "list": "ABC", "change": {"op": "move", "key": "X", "before": "A"}, "then": "ABC"},
+  {"name": "an unknown change", "list": "AB", "change": {"op": "clear"}, "then": "AB"}
+]

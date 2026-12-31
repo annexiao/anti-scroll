@@ -140,6 +140,7 @@ h2{font-size:17px;font-weight:500;line-height:1.45;margin:0;overflow-wrap:anywhe
 <div id="single"><h2 id="title"></h2><div class="t" id="who"></div></div>
 <div id="queue">
 <p class="t" id="empty">Nothing here yet. Go back to the list and tap ＋ next to a video.</p>
+<p class="t" id="late" role="status" hidden>Your latest changes are not on your other devices yet. They will be sent when this page reaches the server again.</p>
 <div id="sleep">
 <button class="b" id="open" aria-expanded="false" aria-controls="picker" aria-label="Sleep timer" aria-describedby="left"><svg width="84" height="53" aria-hidden="true" viewBox="0 0 92 58">
 <path d="M6 40C5 21 20 10 38 10c20 0 32 13 32 28 0 12-9 18-23 18H23C12 56 7 50 6 40z" fill="#f3a765"/>
@@ -168,6 +169,7 @@ h2{font-size:17px;font-weight:500;line-height:1.45;margin:0;overflow-wrap:anywhe
 <div class="pill pair"><button type="button" id="top">↑ Top</button><button type="button" id="bottom">↓ Bottom</button></div>
 </div>
 <script src="videos.js"></script>
+<script src="playlist.js"></script>
 <script>
 // videos.js is written by build.py. Before the first refresh has finished there is none.
 const CREATORS = window.CREATORS || [], PINNED = window.PINNED || [];
@@ -180,7 +182,9 @@ const stored = (key, empty) => { try { return JSON.parse(localStorage.getItem(ke
 const monthDay = d => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 
 // The playlist keeps whole items, so one stays playable after its creator's list has moved on.
-let queue = stored('queue', []).filter(Boolean);
+// It is the same on every device (playlist.js). Every change goes through `shared`, which calls arrived().
+let queue = Playlist.keyed(stored('queue', []));
+const keyOf = id => (queue.find(x => x.id === id) || {}).key;
 const has = id => queue.some(x => x.id === id);
 // Play history: the last HISTORY videos that actually started playing, newest first.
 // Whole items are kept, like the playlist, so one stays playable after its creator's list has moved on.
@@ -202,15 +206,17 @@ function remember(id) {
   if (!v || (seen[0] && seen[0].id === id)) return;
   seen = [v, ...seen.filter(x => x.id !== id)].slice(0, HISTORY); localStorage.setItem('seen', JSON.stringify(seen));
 }
+// Stores the list and shows it in the counts and marks. Only arrived() and the start of the page call it.
 function save(next) {
-  queue = next; localStorage.setItem('queue', JSON.stringify(queue));
+  queue = next;
+  try { localStorage.setItem('queue', JSON.stringify(queue)); } catch { /* full: it is still on the server */ }
   $('count').textContent = queue.length || 'empty';
   document.querySelectorAll('[data-add]').forEach(b => { const on = has(b.dataset.add); b.setAttribute('aria-pressed', on); b.textContent = on ? '✓' : '＋'; });
 }
 const card = (v, href, sub) => make('a', { className: 'v', href }, make('img', { loading: 'lazy', alt: '', draggable: false, width: 112, height: 63, src: v.ig ? v.thumb || '' : 'https://i.ytimg.com/vi/' + v.id + '/mqdefault.jpg' }), make('div', {}, make('h2', { textContent: v.title }), make('div', { className: 't', textContent: sub })));
 // The ＋ / ✓ beside a video: puts it at the top of the playlist, or takes it out again. save() redraws every one of them.
 function adder(v) {
-  const b = make('button', { className: 'i', type: 'button', textContent: has(v.id) ? '✓' : '＋', onclick: () => save(has(v.id) ? queue.filter(x => x.id !== v.id) : [v, ...queue]) });
+  const b = make('button', { className: 'i', type: 'button', textContent: has(v.id) ? '✓' : '＋', onclick: () => has(v.id) ? shared.remove(keyOf(v.id)) : shared.add(v) });
   b.dataset.add = v.id; b.setAttribute('aria-pressed', has(v.id)); b.setAttribute('aria-label', 'Playlist: ' + v.title);
   return b;
 }
@@ -404,7 +410,8 @@ if (stopAt && Date.now() >= stopAt) { stopAt = 0; localStorage.removeItem('stopA
 const keep = id => 'pos:' + id;
 // Compares against the clock, so a phone that slows page timers while locked still stops at the next tick.
 function tick() {
-  if (player && player.getCurrentTime && player.getPlayerState() === 1 && player.getVideoData().video_id === playing) localStorage.setItem(keep(playing), Math.floor(player.getCurrentTime()));
+  // Full storage must not keep the timer from stopping the sound.
+  if (player && player.getCurrentTime && player.getPlayerState() === 1 && player.getVideoData().video_id === playing) try { localStorage.setItem(keep(playing), Math.floor(player.getCurrentTime())); } catch { /* the position is not kept */ }
   if (!stopAt) return;
   if (Date.now() < stopAt) { $('left').textContent = clock12(stopAt) + ' stop, ' + Math.ceil((stopAt - Date.now()) / 60000) + ' min left'; return; }
   if (player && player.pauseVideo) player.pauseVideo();
@@ -456,7 +463,7 @@ const LATE = 5000;
 let turn = 0, hushed = 0, rested = 0;
 const quit = () => { turn++; };
 async function build(id, play) {
-  playing = id; stageOn(true); $('stage').classList.toggle('tall', isShort(id));
+  chosen(id); stageOn(true); $('stage').classList.toggle('tall', isShort(id));
   const mine = ++turn;
   await ready;
   if (turn !== mine || player) return;
@@ -477,38 +484,47 @@ function insta(v) {
 }
 // Moves the playlist to another item in the same player, so a phone keeps the sound permission it already gave.
 function go(id, play) {
+  begun = begun || !!play;
   if (!player || !player.loadVideoById) { drop(); build(id, play); draw(); return; }
-  quit(); playing = id; stageOn(true); $('stage').classList.toggle('tall', isShort(id));
+  quit(); chosen(id); stageOn(true); $('stage').classList.toggle('tall', isShort(id));
   player[play ? 'loadVideoById' : 'cueVideoById']({ videoId: id, startSeconds: from(id) });
   draw();
 }
 // What plays after `id`: the next one down, and after the last one the top again, where new additions are put while
 // something plays. A video that could not be played is passed over, or a list of only those would go round forever.
 const broken = new Set();
+// What is playing, and as which entry: at its end that one leaves the list, not the same video added again meanwhile.
+let playKey = null;
+// Whether something was played by hand since this page was opened. Before that, a video that fails is replaced in silence.
+let begun = false;
+function chosen(id) { playing = id; playKey = keyOf(id); }
+// When another device takes out what is playing here: the ids that came after it.
+let onward = { of: null, ids: [] };
 function following(id) {
   const at = queue.findIndex(x => x.id === id);
-  return [...queue.slice(at + 1), ...queue.slice(0, Math.max(0, at))].find(x => !broken.has(x.id));
+  const order = at < 0 && onward.of === id ? [...onward.ids.map(i => queue.find(x => x.id === i)).filter(Boolean), ...queue] : [...queue.slice(at + 1), ...queue.slice(0, Math.max(0, at))];
+  return order.find(x => !broken.has(x.id));
 }
-function leave(id, play) {
+function leave(id, play, key = keyOf(id)) {
   const next = following(id);
-  save(queue.filter(x => x.id !== id));
+  if (key) shared.remove(key);
   if (id === playing) { if (next) go(next.id, play); else { drop(); stageOn(false); if (queue.length) $('err').textContent = 'The rest cannot be played here.'; } }
   draw();
 }
 function changed(e) {
   tick();
   if (e.data === 1 && Date.now() - rested < LATE) { if (player && player.pauseVideo) player.pauseVideo(); return; }
-  if (e.data === 1) { rested = 0; fresh(); remember(playing); if (inQueue()) drawPast(); }
+  if (e.data === 1) { begun = true; rested = 0; fresh(); remember(playing); if (inQueue()) drawPast(); }
   if (e.data !== 0) return;
   localStorage.removeItem(keep(playing));
-  if (inQueue()) leave(playing, !rested); else stageOn(false);
+  if (inQueue()) leave(playing, !rested, playKey || undefined); else stageOn(false);
 }
 function failed(e) {
   tick();  // a timer that just ran out counts before the next video may start
   const id = playing, bad = queue.find(x => x.id === id);
   broken.add(id);
   const next = inQueue() && following(id);
-  if (next) go(next.id, !rested);
+  if (next) go(next.id, begun && !rested);
   $('err').textContent = inQueue() && bad
     ? '"' + bad.title + '" cannot be played here' + (next ? ', skipped to the next one.' : '.')
     : 'This video cannot be played here (YouTube error ' + e.data + ').';
@@ -527,7 +543,7 @@ function drawPast() {
     add.setAttribute('aria-pressed', on); add.setAttribute('aria-label', 'Playlist: ' + v.title);
     add.onclick = () => {
       if (has(v.id)) { leave(v.id, !!player && player.getPlayerState && player.getPlayerState() === 1); return; }
-      save([v, ...queue]);
+      shared.add(v);
       if (!playing) build(queue[0].id);
       draw();
     };
@@ -537,8 +553,10 @@ function drawPast() {
 function draw(focusId) {
   if (dragging) dragging();  // the rows are about to be replaced, the lifted one too
   drawPast();
-  $('empty').hidden = !!queue.length; $('sleep').hidden = !queue.length;
-  if (!queue.length) show(false);  // an open sleep picker goes with it, or the page stays in its "picking" state
+  // Another device may have emptied the list while something plays here.
+  const idle = !queue.length && !playing;
+  $('empty').hidden = !idle; $('sleep').hidden = idle;
+  if (idle) show(false);  // an open sleep picker goes with it, or the page stays in its "picking" state
   $('rows').replaceChildren(...queue.map(v => {
     const grip = make('button', { className: 'i grip', type: 'button', textContent: '⠿' }); grip.setAttribute('aria-label', 'Drag to sort, or use the up and down keys: ' + v.title);
     grip.onpointerdown = e => { e.preventDefault(); lift(e, v.id); };
@@ -551,7 +569,8 @@ function draw(focusId) {
     return li;
   }));
 }
-function reorder(a, b) { const next = queue.filter((_, i) => i !== a); next.splice(b, 0, queue[a]); save(next); }
+// `keys` = the order that was on the screen: the list may have changed on another device since.
+function reorder(a, b, keys = queue.map(x => x.key)) { const rest = keys.filter((_, i) => i !== a); shared.move(keys[a], b < rest.length ? rest[b] : null); }
 function move(a, b, focusId) {
   if (b < 0 || b >= queue.length) return;
   reorder(a, b); draw(focusId);
@@ -578,6 +597,7 @@ function lift(e, id) {
   // A row that was drawn again while it was being held is not under the finger any more: the page would scroll instead.
   if (e.button || dragging || !held || !e.target.isConnected) return;
   const step = rows.length > 1 ? rows[1].offsetTop - rows[0].offsetTop : held.offsetHeight;
+  const keys = queue.map(x => x.key);
   let b = a, settling = 0;
   const float = dy => { held.style.transform = 'translateY(' + dy + 'px) scale(1.03)'; };
   $('rows').classList.add('moving'); held.classList.add('held'); float(0);
@@ -598,7 +618,7 @@ function lift(e, id) {
     deaf(); dropped = true; addEventListener('click', swallow, true); addEventListener('pointerdown', clicks, true); setTimeout(clicks, 300);
     if (m.type === 'pointercancel') { b = a; rows.forEach(n => { if (n !== held) n.style.transform = ''; }); }
     held.classList.add('settle'); held.style.transform = 'translateY(' + (b - a) * step + 'px)';
-    if (b !== a) reorder(a, b);  // saved at once: whatever happens while the row settles, the new order is kept
+    if (b !== a) reorder(a, b, keys);  // saved at once: whatever happens while the row settles, the new order is kept
     settling = setTimeout(() => draw(), matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 170);
   };
   dragging = () => { deaf(); clearTimeout(settling); $('rows').classList.remove('moving'); dragging = null; };
@@ -606,7 +626,7 @@ function lift(e, id) {
 }
 
 function route() {
-  tick(); drop(); show(false); fresh(); broken.clear(); $('cancel').hidden = !stopAt; tick();
+  begun = false; tick(); drop(); show(false); fresh(); broken.clear(); $('cancel').hidden = !stopAt; tick();
   const id = location.hash.slice(1), q = inQueue(), v = !q && id && find(id);
   $('list').hidden = !!v || q; $('watch').hidden = !v && !q; $('single').hidden = q; $('queue').hidden = !q;
   float();
@@ -618,7 +638,42 @@ function route() {
 }
 $('list').addEventListener('click', e => { if (e.target.closest('a')) scroll = scrollY; });
 addEventListener('hashchange', route);
+
+// The list has changed, here or on another device. Nothing that plays is touched.
+let joined = !!stored('shared', null);
+function arrived(next, mine) {
+  const was = queue;
+  save(next);
+  if (mine) return;  // whoever made the change draws it
+  // First answer ever: the shared list may already hold what plays here, as an entry of its own.
+  if (!joined && playing) playKey = keyOf(playing);
+  const at = was.findIndex(x => x.id === playing), gone = at >= 0 && !has(playing);
+  if (gone) onward = { of: playing, ids: was.slice(at + 1).map(x => x.id) };
+  if (!inQueue()) return;
+  const started = player && player.getPlayerState && [1, 2, 3].includes(player.getPlayerState());
+  if (gone && !started) { if (queue.length) go(queue[0].id, false); else { drop(); $('stage').hidden = true; } }
+  else if (!playing && queue.length && !was.length) build(queue[0].id);
+  if (!dragging) draw();  // a drag under way draws when it ends
+}
+const shared = Playlist.device({
+  // Joined only after arrived() has seen this first answer: put() runs just before it.
+  get: () => stored('shared', null), put: s => { queueMicrotask(() => { joined = true; }); localStorage.setItem('shared', JSON.stringify(s)); },
+  old: () => queue,
+  bring: true,  // a list from before the devices shared one is added to it
+  async send(changes) {
+    const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 15000);
+    try {
+      const r = await fetch('queue', { signal: stop.signal, ...(changes.length ? { method: 'POST', headers: { 'X-Channels': '1' }, body: JSON.stringify({ changes }) } : {}) });
+      return { status: r.status, body: r.ok ? await r.json() : null };
+    } finally { clearTimeout(timer); }
+  },
+  changed: arrived,
+  late: yes => { $('late').hidden = !yes; },
+});
 route();
+shared.start();
+setInterval(() => { if (!document.hidden) shared.sync(); }, 15000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) shared.sync(); });
 </script>
 <script src="https://www.youtube.com/iframe_api"></script>
 </body>

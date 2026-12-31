@@ -4,14 +4,18 @@
                         "wait": <seconds until a refresh is allowed, 0 = now>, "failed": "<last problem or ''>"}
     POST /refresh   -> starts refresh.sh in the background (same answer as GET, plus "started")
 
+    GET  /queue     -> {"born", "rev", "entries": [...]}: the playlist that every device shares (playlist.py)
+    POST /queue     {"changes": [...]} -> the same answer, after the changes
+
     HOST=0.0.0.0 PORT=8736 python web/server.py     HOST: 127.0.0.1 = this computer only (the default)
 
-The POST must carry the header `X-Channels: 1`, which a page on another site cannot send without a preflight this
-server never answers, so only this page's own button can start a refresh.
+A POST must carry the header `X-Channels: 1`, which a page on another site cannot send without a preflight this
+server never answers, so only this page and the TV app can change anything.
 When and how often a refresh may run is decided in one place, refresh.sh (`--check`); this file asks it.
 Needs PyYAML (for creators.py): start.sh supplies it.
 """
 
+import ipaddress
 import json
 import os
 import subprocess
@@ -21,15 +25,32 @@ import time
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from creators import refreshes_per_day
+from playlist import MOST_BYTES, change_queue
 
 HERE = Path(__file__).resolve().parent
 PUBLIC = HERE / "public"
 REFRESH = HERE / "refresh.sh"
 STATE = HERE.parent / "data" / "refresh-state"
 HOST, PORT = os.environ.get("HOST", "127.0.0.1"), int(os.environ.get("PORT", "8736"))
+# Endings that no site on the internet has, and Tailscale's.
+HOME = (".local", ".lan", ".home", ".home.arpa", ".internal", ".localdomain", ".ts.net")
+# Any other name you use for this computer, separated by commas: ALLOWED_HOSTS=name.example ./start.sh
+NAMES = {x.strip().lower() for x in os.environ.get("ALLOWED_HOSTS", "").split(",") if x.strip()}
 DAY = 86400
+
+
+def at_home(host: str) -> bool:
+    """Is this how a device at home calls this computer? A site elsewhere can point its own name here (DNS rebinding) and
+    would then count as this page. Its name has a dot in it and is none of these."""
+    name = (urlsplit("//" + host).hostname or "").rstrip(".")
+    try:
+        ipaddress.ip_address(name)
+        return True
+    except ValueError:
+        return bool(name) and ("." not in name or name.endswith(HOME) or name in NAMES)
 
 
 def state() -> dict:
@@ -88,6 +109,8 @@ class Handler(SimpleHTTPRequestHandler):
     def end_headers(self) -> None:
         # The list changes every day and the page is tiny: always ask the server.
         self.send_header("Cache-Control", "no-cache")
+        # A page on another site must not read the list of creators by loading it as a script.
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         super().end_headers()
 
     def answer(self, body: dict, status: int = 200) -> None:
@@ -98,13 +121,58 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def stranger(self) -> bool:
+        try:
+            if at_home(self.headers.get("Host", "")):
+                return False
+        except ValueError:  # not a host at all
+            pass
+        self.close_connection = True
+        self.answer({"error": "This name is not allowed. If it is yours, start with ALLOWED_HOSTS=<the name> ./start.sh"}, 403)
+        return True
+
+    def do_HEAD(self) -> None:
+        if not self.stranger():
+            super().do_HEAD()
+
     def do_GET(self) -> None:
+        if self.stranger():
+            return
         if self.path.split("?")[0] == "/refresh":
             self.answer(state())
+        elif self.path.split("?")[0] == "/queue":
+            self.queue([])
         else:
             super().do_GET()
 
+    def queue(self, changes: list) -> None:
+        try:
+            self.answer(change_queue(changes))
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            print(f"queue: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
+            self.answer({"error": "the playlist file cannot be read or written"}, 500)
+
+    def post_queue(self) -> None:
+        size = self.headers.get("Content-Length", "")
+        if not size.isdigit() or int(size) > MOST_BYTES:
+            self.close_connection = True
+            self.answer({"error": "too large"}, 413)
+            return
+        try:
+            changes = json.loads(self.rfile.read(int(size)))["changes"]
+            if not isinstance(changes, list):
+                raise ValueError("no list")
+        except (ValueError, KeyError, TypeError):
+            self.answer({"error": "not a list of changes"}, 400)
+            return
+        self.queue(changes)
+
     def do_POST(self) -> None:
+        if self.stranger():
+            return
+        if self.path == "/queue" and self.headers.get("X-Channels") == "1":
+            self.post_queue()
+            return
         if self.path != "/refresh" or self.headers.get("X-Channels") != "1":
             self.answer({"error": "not found"}, 404)
             return
