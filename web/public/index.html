@@ -173,6 +173,7 @@ h2{font-size:17px;font-weight:500;line-height:1.45;margin:0;overflow-wrap:anywhe
 </div>
 <script src="videos.js"></script>
 <script src="playlist.js"></script>
+<script src="seen.js"></script>
 <script>
 // videos.js is written by build.py. Before the first refresh has finished there is none.
 const CREATORS = window.CREATORS || [], PINNED = window.PINNED || [];
@@ -250,9 +251,24 @@ function when(v) {
 // each creator's newest PER_CREATOR ids from that moment. Lists are newest first, so an unknown id under the
 // last known one is an old video that moved up, not a new one.
 // Read again before each write, so a second open tab cannot bring back a count cleared in this one.
-const know = (c, list) => localStorage.setItem('known', JSON.stringify({ ...stored('known', {}), [c.name]: list.slice(0, PER_CREATOR).map(v => v.id) }));
+const top20 = list => list.slice(0, PER_CREATOR).map(v => v.id);
+// `held` = what this device counts from when it has no room to keep it.
+let held = null;
+const knownAll = () => held ?? stored('known', {});
+const keepKnown = all => { try { localStorage.setItem('known', JSON.stringify(all)); held = null; } catch { held = all; } };
+// Opened on one device is seen on all of them: seen.js here, web/seen.py on the server. Made before the creators below
+// get their defaults, which are only this device's guess.
+const marks = Seen.device({
+  get: () => stored('marks', null), put: s => { try { localStorage.setItem('marks', JSON.stringify(s)); } catch { /* full: still sent */ } },
+  known: knownAll, keep: keepKnown,
+  async send(rev, changes) {
+    const r = await fetch('seen', { method: 'POST', headers: { 'X-Channels': '1' }, body: JSON.stringify({ rev, changes }), signal: AbortSignal.timeout(15000) });
+    return { status: r.status, body: r.ok ? await r.json() : null };
+  },
+  changed: () => { blocks.forEach(count); flags(); },
+});
 function news(c) {
-  const ids = stored('known', {})[c.name], last = Math.max(-1, ...ids.map(id => c.videos.findIndex(v => v.id === id)));
+  const ids = knownAll()[c.name], last = Math.max(-1, ...ids.map(id => c.videos.findIndex(v => v.id === id)));
   return (last < 0 ? c.videos : c.videos.slice(0, last)).filter(v => !ids.includes(v.id)).length;
 }
 let byViews = localStorage.getItem('sort') === 'views';
@@ -281,18 +297,26 @@ function fill(box, c) {
 // Creators arrive already in order, the one with the newest video first: build.py sorts them.
 // The button that clears every red count is there only while there is one.
 const flags = () => { $('allseen').hidden = !$('list').querySelector('.new'); };
+// The red number beside a name. A creator that is open here has none: its videos are on the screen.
+function count({ c, d }) {
+  d.querySelector('.new')?.remove();
+  const n = d.open ? 0 : news(c);
+  if (!n) return;
+  const b = make('span', { className: 'new', role: 'img', textContent: n < PER_CREATOR ? n : PER_CREATOR + '+' });
+  b.setAttribute('aria-label', b.textContent + ' new'); d.querySelector('summary').append(b);
+}
 const blocks = CREATORS.map(c => {
   // A creator this device has no record of starts with the last day's videos as new.
-  if (!stored('known', {})[c.name]) know(c, c.videos.filter(v => !(v.at * 1000 > Date.now() - 864e5)));
-  const n = news(c), head = make('summary', {}, make('span', { textContent: c.name }));
-  if (n) { const b = make('span', { className: 'new', role: 'img', textContent: n < PER_CREATOR ? n : PER_CREATOR + '+' }); b.setAttribute('aria-label', b.textContent + ' new'); head.append(b); }
+  if (!knownAll()[c.name]) keepKnown({ ...knownAll(), [c.name]: top20(c.videos.filter(v => !(v.at * 1000 > Date.now() - 864e5))) });
+  const head = make('summary', {}, make('span', { textContent: c.name }));
   const box = make('div'), d = make('details', {}, head, box);
   d.fill = () => fill(box, c);
-  d.addEventListener('toggle', () => { if (d.open) { d.fill(); know(c, c.videos); head.querySelector('.new')?.remove(); flags(); } else box.replaceChildren(); });
+  d.addEventListener('toggle', () => { if (d.open) { d.fill(); head.querySelector('.new')?.remove(); flags(); marks.mark({ [c.name]: top20(c.videos) }); } else box.replaceChildren(); });
   $('list').append(d);
-  return { c, d };
+  const b = { c, d }; count(b);
+  return b;
 });
-$('allseen').onclick = () => { for (const { c, d } of blocks) { know(c, c.videos); d.querySelector('.new')?.remove(); } flags(); };
+$('allseen').onclick = () => { for (const { d } of blocks) d.querySelector('.new')?.remove(); flags(); marks.mark(Object.fromEntries(blocks.map(({ c }) => [c.name, top20(c.videos)]))); };
 flags();
 $('list').append(make('ul', { id: 'hits', hidden: true }), make('div', { className: 'end', id: 'end' }),
   make('section', { id: 'tube', hidden: true }, make('button', { className: 'b', id: 'ask', type: 'button' }), make('p', { className: 't', id: 'told' }), make('ul', { id: 'more' })));
@@ -725,8 +749,11 @@ const shared = Playlist.device({
 });
 route();
 shared.start();
-setInterval(() => { if (!document.hidden) shared.sync(); }, 15000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) shared.sync(); });
+const both = () => { if (!document.hidden) { shared.sync(); marks.sync(); } };
+marks.sync();
+setInterval(both, 15000);
+addEventListener('storage', e => { if (e.key === 'known') { blocks.forEach(count); flags(); } });  // another tab
+document.addEventListener('visibilitychange', both);
 </script>
 <script src="https://www.youtube.com/iframe_api"></script>
 </body>

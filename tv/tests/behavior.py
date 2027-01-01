@@ -27,6 +27,7 @@ SLOW = {"full_storage_does_not_block_back_home_or_the_timer", "sleep_timer_holds
 class App:
     def __init__(self, browser, script="ok", fresh=LIST, saved=None, keep=200):
         self.server, self.queue_down, self.asked = [], False, 0
+        self.seen, self.sent = {}, []
         self.script, self.fresh, self.saved, self.keep, self.calls, self.held = script, fresh, saved, keep, [], []
         self.page = browser.new_context(viewport={"width": 960, "height": 540}).new_page()
         self.errors = []
@@ -45,7 +46,7 @@ class App:
             return route.abort()
         path = url.split("io.github.annexiao.antiscroll", 1)[1]
         self.calls.append(path)
-        assert route.request.headers.get("x-app") == "{{pass}}" or not path.startswith(("/list/", "/app/", "/queue")), path + " without the pass"
+        assert route.request.headers.get("x-app") == "{{pass}}" or not path.startswith(("/list/", "/app/", "/queue", "/seen?")), path + " without the pass"
         if path == "/list/saved":
             return route.fulfill(body=self.saved, headers={"X-Saved-At": "1798600000000"}) if self.saved else route.fulfill(status=404)
         if path == "/list/fresh":
@@ -56,6 +57,10 @@ class App:
             return route.fulfill(status=self.keep)
         if path.startswith("/queue"):
             return self.queue(route, url)
+        if path.startswith("/seen?"):
+            sent = json.loads(parse_qs(urlparse(url).query)["sent"][0])
+            self.sent.append(sent["changes"]); self.seen.update(sent["changes"])
+            return route.fulfill(json={"status": 200, "body": {"rev": str(len(json.dumps(self.seen))), "seen": self.seen}})
         if path.startswith("/app/"):
             return route.fulfill(body="")
         f = ASSETS / path.lstrip("/")
@@ -110,6 +115,18 @@ class App:
 FAILED = "This video cannot be played here"
 CASES = []
 case = CASES.append
+
+
+@case
+def red_numbers_are_shared(b):
+    fresh = LIST.replace('"seconds": 600}', '"seconds": 600, "at": 9000000000}')
+    a = App(b, fresh=fresh); a.page.wait_for_timeout(80)
+    name = a.js("document.querySelectorAll('#rows .row')[2].querySelector('span').textContent")
+    assert a.text("#rows .new") == "6" and not any(name in c for c in a.sent)  # its own guess is not told
+    a.seen[name] = [f"vid{i}" for i in range(6)]; a.sync()
+    assert a.page.locator("#rows .new").count() == 0
+    a.seen.clear(); a.keys("right"); a.page.wait_for_timeout(80)
+    assert a.seen.get(name) == [f"vid{i}" for i in range(6)]
 
 
 @case

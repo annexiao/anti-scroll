@@ -7,6 +7,7 @@
     GET  /queue     -> {"born", "rev", "entries": [...]}: the playlist that every device shares (playlist.py)
     POST /queue     {"changes": [...]} -> the same answer, after the changes
 
+    POST /seen      {"rev", "changes": {creator: [ids]}} -> {"rev", "seen"}: what was seen, for the red numbers: seen.py
     POST /find      {"q": "words, or a YouTube link"} -> {"videos": [...]} or {"problem": "..."}: find.py
 
     HOST=0.0.0.0 PORT=8736 python web/server.py     HOST: 127.0.0.1 = this computer only (the default)
@@ -32,6 +33,7 @@ from urllib.parse import urlsplit
 from creators import refreshes_per_day
 from find import find
 from playlist import MOST_BYTES, change_queue
+from seen import share
 
 HERE = Path(__file__).resolve().parent
 PUBLIC = HERE / "public"
@@ -155,31 +157,42 @@ class Handler(SimpleHTTPRequestHandler):
             print(f"queue: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
             self.answer({"error": "the playlist file cannot be read or written"}, 500)
 
-    def field(self, name: str, kind: type, most: int):
-        """One field of the JSON that was sent; None when it is not there as it should be, and then that is answered."""
+    def fields(self, most: int, **kinds: type):
+        """These fields of the JSON that was sent; None when they are not there as they should be, and then that is answered."""
         size = self.headers.get("Content-Length", "")
         if not size.isdigit() or int(size) > most:
             self.close_connection = True
             self.answer({"error": "too large"}, 413)
             return None
         try:
-            value = json.loads(self.rfile.read(int(size)))[name]
-            if not isinstance(value, kind):
+            sent = json.loads(self.rfile.read(int(size)))
+            values = [sent[name] for name in kinds]
+            if not all(isinstance(v, kind) for v, kind in zip(values, kinds.values())):
                 raise ValueError("another kind")
         except (ValueError, KeyError, TypeError):
-            self.answer({"error": f"no {name}"}, 400)
+            self.answer({"error": "needs " + ", ".join(kinds)}, 400)
             return None
-        return value
+        return values
 
     def post_queue(self) -> None:
-        changes = self.field("changes", list, MOST_BYTES)
-        if changes is not None:
-            self.queue(changes)
+        sent = self.fields(MOST_BYTES, changes=list)
+        if sent:
+            self.queue(*sent)
 
     def post_find(self) -> None:
-        text = self.field("q", str, 4096)
-        if text is not None:
-            self.answer(find(text))
+        sent = self.fields(4096, q=str)
+        if sent:
+            self.answer(find(*sent))
+
+    def post_seen(self) -> None:
+        sent = self.fields(MOST_BYTES, rev=str, changes=dict)
+        if not sent:
+            return
+        try:
+            self.answer(share(*sent))
+        except (OSError, ValueError, TypeError) as e:
+            print(f"seen: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
+            self.answer({"error": "the record of what was seen cannot be read or written"}, 500)
 
     def do_POST(self) -> None:
         if self.stranger():
@@ -189,6 +202,9 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if self.path == "/find" and self.headers.get("X-Channels") == "1":
             self.post_find()
+            return
+        if self.path == "/seen" and self.headers.get("X-Channels") == "1":
+            self.post_seen()
             return
         if self.path != "/refresh" or self.headers.get("X-Channels") != "1":
             self.answer({"error": "not found"}, 404)

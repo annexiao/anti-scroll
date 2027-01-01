@@ -19,7 +19,8 @@ export function guard(state, { t, playing, buffering, quality }) {
   return { state: { ...begin(t), size: s.size + 1 }, action: 'smaller' };
 }
 
-// Where to start a video that was left at `saved`. A Short's length is not known (0): it starts from the beginning.
-export function resumeAt(saved, duration) {
-  return saved >= 10 && duration > 0 && saved < duration - 30 ? saved : 0;
+// Where to start a video that was left at `saved`. A Short starts from the beginning. The length of another video can be unknown
+// (0) when it was added by its link; its place is forgotten at its end, so what is kept can be used.
+export function resumeAt(saved, duration, short = false) {
+  return saved >= 10 && !short && (!duration || saved < duration - 30) ? saved : 0;
 }

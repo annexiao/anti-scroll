@@ -57,7 +57,7 @@ def main() -> None:
             return route.fulfill(body=net["saved"], headers={"X-Saved-At": str((NOW - 86400) * 1000)}) if net["saved"] else route.fulfill(status=404)
         if path == "/list/fresh":
             return route.fulfill(body=text) if net["fresh"] else route.fulfill(status=502)
-        if path.startswith("/queue"):
+        if path.startswith(("/queue", "/seen?")):
             return route.fulfill(json={"status": 0})
         if path.startswith(("/list/", "/app/")):
             return route.fulfill(body="")

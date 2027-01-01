@@ -119,7 +119,7 @@ public class Main extends Activity {
   private WebResourceResponse answer(WebResourceRequest request) throws IOException {
     Uri u = request.getUrl();
     String path = u.getPath() == null ? "/" : u.getPath();
-    if (!path.startsWith("/list/") && !path.startsWith("/app/") && !path.equals("/queue")) return asset(path);
+    if (!path.startsWith("/list/") && !path.startsWith("/app/") && !path.equals("/queue") && !path.equals("/seen")) return asset(path);
     // YouTube's frame can ask for these addresses too, but it cannot read our page, where the pass is.
     if (!hasPass(request)) return reply(404, "text/plain", new byte[0]);
     switch (path) {
@@ -143,6 +143,11 @@ public class Main extends Activity {
       case "/queue": {
         WebResourceResponse r = reply(200, "application/json", new byte[0]);
         r.setData(list.queue(u.getQueryParameter("changes")));
+        return r;
+      }
+      case "/seen": {
+        WebResourceResponse r = reply(200, "application/json", new byte[0]);
+        r.setData(list.seen(u.getQueryParameter("sent")));
         return r;
       }
       case "/app/exit":

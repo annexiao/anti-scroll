@@ -19,7 +19,7 @@ I tried relying on willpower. That didn't work.
 ## What it does
 
 - **Only the creators you pick.** You can actually scroll to the end.
-- **Creators with new videos move to the top.** The red number tells you how many new videos they have. Tap "Mark all as seen" to clear all the red numbers at once.
+- **Creators with new videos move to the top.** The red number tells you how many new videos they have. Tap "Mark all as seen" to clear all the red numbers at once. Once you've opened a creator on one device, the red number goes away on the others too.
 - **Search for creators and video titles.** The search box is at the top of the list. Leave out a letter or a character and you can still find what you're looking for. It won't correct wrong or swapped letters.
 - **Search and "Most viewed" go beyond what's on the page.** If you've set a creator to show 20 videos, both look through their newest 300 long videos. With `show: all`, they look through the newest 1,000. For Shorts and Instagram Reels, it's always the newest 20.
 - **Add any YouTube video to your playlist.** Type in the search box and tap "Search YouTube". You get up to 10 results and no recommendations. Or paste a YouTube link. Either way, tap + to add the video to your playlist.

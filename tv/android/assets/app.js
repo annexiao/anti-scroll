@@ -5,6 +5,7 @@ import { FIRST, step, share, due, clock } from './sleep.js';
 import { spoken } from './captions.js';
 import { aim } from './seek.js';
 import './playlist.js';
+import './seen.js';
 import { nextUp } from './nextup.js';
 import { ask } from './ask.js';
 import { get as stored, put as store } from './store.js';
@@ -117,6 +118,11 @@ const home = () => (creators.length > 1 ? 'list' : 'empty');
 
 /* ---- the list ---- */
 let waiting = null, loading = false; // `waiting`: a list that came in during a video
+// What was opened on any device, for the red numbers. Made before use() fills in this TV's guesses.
+const marks = Seen.device({
+  get: () => stored('marks', null), put: s => store('marks', s), known: () => stored('known', {}), keep: k => store('known', k), changed: () => draw(),
+  send: async (rev, changes) => (await ask('/seen?sent=' + encodeURIComponent(JSON.stringify({ rev, changes })))).json(),
+});
 function use(list) {
   const known = stored('known', {}), now = Date.now();
   for (const c of list) known[c.name] ??= firstKnown(c, now);
@@ -329,7 +335,7 @@ const keys = {
     letGo();
     if (k === 'ok' && at.creator < 0) return show('sleep');
     const to = move(at, k === 'ok' ? 'right' : k, creators.map(c => c.videos.length));
-    if (to.zone === 'videos' && at.zone === 'creators' && to.creator !== PLAYLIST) { const known = stored('known', {}); known[creators[to.creator].name] = knownNow(creators[to.creator]); store('known', known); }
+    if (to.zone === 'videos' && at.zone === 'creators' && to.creator !== PLAYLIST) marks.mark({ [creators[to.creator].name]: knownNow(creators[to.creator]) });
     at = to; draw();
   },
   sleep(k) {
@@ -371,6 +377,7 @@ window.onShow = () => {
   shared.sync();
   if (due(stopAt, Date.now())) { setStop(0); leaveVideo(); } // it ran out while something else was on the screen
   if (screen === 'dark') show(home());
+  marks.sync();
   load();
 };
 // For scripts/measure.mjs: the real watch screen, without touching where the video was left.
@@ -379,4 +386,5 @@ window.app = { measure: id => watch({ id, title: '', seconds: 0 }, false), small
 draw();
 load();
 shared.start();
-setInterval(() => { if (!away && screen !== 'dark') shared.sync(); }, 15000);
+marks.sync();
+setInterval(() => { if (!away && screen !== 'dark') { shared.sync(); marks.sync(); } }, 15000);

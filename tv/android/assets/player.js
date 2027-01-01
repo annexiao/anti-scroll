@@ -145,7 +145,7 @@ export function makePlayer(stage) {
       timer = setInterval(tick, 1000);
       log(`play ${video.id}`);
       try { await youtube(); } catch (e) { if (mine === turn) fail(e.message); return; }
-      if (mine === turn) build(keep ? resumeAt(get(key(video.id), 0), video.seconds) : 0);
+      if (mine === turn) build(keep ? resumeAt(get(key(video.id), 0), video.seconds, video.short) : 0);
     },
     toggle() {
       if (!cur) return;

@@ -86,12 +86,21 @@ class ListStore {
 
   /** The playlist after `changes` (a JSON list, or null to only ask), as {"status": 200, "body": {...}}; status 0 = no answer. */
   InputStream queue(String changes) {
+    return answer("queue", changes == null ? null : "{\"changes\":" + changes + "}");
+  }
+
+  /** What was seen on any device, after `sent` (JSON: rev and changes); answered like the playlist. */
+  InputStream seen(String sent) {
+    return answer("seen", sent);
+  }
+
+  private InputStream answer(String what, String sent) {
     return new Later() {
       @Override
       byte[] get() {
         String text;
         try {
-          text = askQueue(changes);
+          text = askSite(what, sent);
         } catch (IOException e) {
           text = "{\"status\":0}";
         }
@@ -100,17 +109,17 @@ class ListStore {
     };
   }
 
-  private String askQueue(String changes) throws IOException {
-    HttpURLConnection c = (HttpURLConnection) new URL(site + "queue").openConnection();
+  private String askSite(String what, String sent) throws IOException {
+    HttpURLConnection c = (HttpURLConnection) new URL(site + what).openConnection();
     c.setConnectTimeout(CONNECT_MS);
     c.setReadTimeout(LIMIT_MS);
     c.setUseCaches(false);
     try {
-      if (changes != null) {
+      if (sent != null) {
         c.setDoOutput(true);
         c.setRequestProperty("X-Channels", "1");
         c.setRequestProperty("Content-Type", "application/json");
-        c.getOutputStream().write(("{\"changes\":" + changes + "}").getBytes(StandardCharsets.UTF_8));
+        c.getOutputStream().write(sent.getBytes(StandardCharsets.UTF_8));
       }
       int status = c.getResponseCode();
       if (status != 200) return "{\"status\":" + status + "}";

@@ -38,6 +38,8 @@ test('resume', () => {
   assert.equal(resumeAt(10, 600), 10);
   assert.equal(resumeAt(569, 600), 569);
   assert.equal(resumeAt(570, 600), 0);
-  assert.equal(resumeAt(40, 0), 0); // a Short: length unknown
+  assert.equal(resumeAt(40, 0, true), 0); // a Short
+  assert.equal(resumeAt(40, 60, true), 0);
+  assert.equal(resumeAt(40, 0), 40); // added by its link: length unknown
   assert.equal(resumeAt(undefined, 600), 0);
 });
