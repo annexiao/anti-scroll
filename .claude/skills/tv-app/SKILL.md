@@ -13,8 +13,9 @@ reads the same list and the same playlist as the web page, from the computer tha
 1. **Which TV or projector is it?** It needs Android TV or Google TV with Android 11 or newer. Samsung (Tizen), LG (webOS),
    Roku and Apple TV do not run Android apps. Tested on one device: an Anker Nebula Mars 3 projector with Android 14.
 2. **Is the TV on the same home network as the computer, or do both have Tailscale?**
-3. **Do the videos have mostly English or Chinese speech?** Captions are asked for in one of these two. For another
-   language, change `spoken` in `captions.js`.
+3. **Which languages do they want captions in?** English and Chinese are offered for every video that has captions, translated by
+   YouTube if need be, and the video's own ones too. For another language, add it to `ALWAYS` in `captions.js`; `spoken` there
+   guesses the language that a video starts with.
 
 ## Install it
 
@@ -40,7 +41,7 @@ reads the same list and the same playlist as the web page, from the computer tha
 
 | Key | In the list | While a video plays |
 |---|---|---|
-| Up, down | move | up: speeds, then left and right choose; down: the progress bar, and down again: captions on or off |
+| Up, down | move | up: speeds, then left and right choose; down: the progress bar, and down again: caption languages, then left and right choose |
 | Left, right | move | 10 seconds; held: faster and faster |
 | OK | plays; held on a cover: into the playlist or out of it; held in the playlist: move or remove | pause |
 | Back | one step back | back to the list |
@@ -79,6 +80,10 @@ web page in a TV app, not only this one.
 - **YouTube's own buttons get huge**, because the small frame is scaled up. The player setting `controls: 0` hides most of them.
   On a pause the app shows its own bar under the video. The title and YouTube's logo still show for the first seconds.
 - **HOME does not stop a WebView.** Pause the player first, then the WebView, and do not start a video that was still loading.
+- **YouTube's list of captions leaves out the automatic ones.** Asked with the exact language code, it gives them. The track YouTube
+  picks by itself names them, so the app lets it pick one (`cc_load_policy`), reads that, and clears it at once.
+- **YouTube limits how often it translates captions** (429), and it remembers a translation: it asks for it again at the start of
+  every later video until a plain track was chosen. The app says when a translation is refused, and ends that memory on Off.
 - **English captions come on by themselves**, also when the video is not in English. The app clears them, then asks for
   the chosen language.
 - **After a restart, Tailscale on the TV runs but is not connected.** The app asks it to connect when the server's address is a

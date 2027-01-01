@@ -40,7 +40,8 @@ You can do everything with the remote.
 - Hold OK on a video's cover to add it to the playlist.
 - Hold Left or Right to rewind or fast-forward. The longer you hold it, the faster it goes.
 - Press Up, then Left or Right to change the playback speed from 0.5x to 1.5x.
-- Press Down to see how far along the video is. Press it again to turn captions on or off.
+- Press Down to see how far along the video is. Press it again to choose the language of the captions, or to
+  turn them off. YouTube translates them into English or Chinese when the video has none in that language.
 - Set a sleep timer.
 
 ## Getting started

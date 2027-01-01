@@ -17,7 +17,7 @@ LIST = "const CREATORS = " + json.dumps([{"name": "One", "videos": [{"id": f"vid
 YOUTUBE = """window.yt=[];window.mode??='play';window.YT={Player:function(box,o){const f=document.createElement('iframe');f.width=o.width;f.height=o.height;box.replaceWith(f);
 let s=-1,t=o.playerVars.start,load=0;const me=this;const set=x=>{s=x;o.events.onStateChange({data:x})};
 Object.assign(me,{o,set,late:o.events,calls:[],time:x=>{t=x},load:x=>{load=x},state:()=>s,getPlayerState:()=>s,getCurrentTime:()=>t,getVideoLoadedFraction:()=>load,getPlaybackQuality:()=>me.q||'hd720',
-playVideo:()=>{me.calls.push('play');if(mode==='play')set(1);else if(mode==='buffer')set(3)},pauseVideo:()=>{me.calls.push('pause');set(2)},seekTo:x=>{t=x;me.calls.push('seek '+Math.round(x))},getDuration:()=>600,setPlaybackRate:x=>{me.rate=x;me.calls.push('rate '+x)},destroy:()=>{me.calls.push('destroy');f.remove()},getOptions:()=>me.parts||[],getOption:(p,n)=>n==='tracklist'?me.list||[]:{},setOption:(...a)=>{me.calls.push(a[0]+'/'+a[1]+'/'+JSON.stringify(a[2]))},unloadModule:x=>{me.calls.push('unload '+x)}});
+playVideo:()=>{me.calls.push('play');if(mode==='play')set(1);else if(mode==='buffer')set(3)},pauseVideo:()=>{me.calls.push('pause');set(2)},seekTo:x=>{t=x;me.calls.push('seek '+Math.round(x))},getDuration:()=>600,setPlaybackRate:x=>{me.rate=x;me.calls.push('rate '+x)},destroy:()=>{me.calls.push('destroy');f.remove()},getOptions:()=>me.parts||[],getOption:(p,n)=>n==='tracklist'?me.list||[]:n==='track'?me.own||{}:{},setOption:(...a)=>{me.calls.push(a[0]+'/'+a[1]+'/'+JSON.stringify(a[2]))},unloadModule:x=>{me.calls.push('unload '+x)}});
 yt.push(me);setTimeout(()=>o.events.onReady({}),50)}};window.onYouTubeIframeAPIReady();"""
 
 # Started first, so that they do not run alone at the end.
@@ -273,25 +273,108 @@ def sleep_timer_holds_through_home_and_wakes_on_a_list(b):
 @case
 def captions_are_switched_off_when_they_load(b):
     a = App(b); a.play(); a.js("yt[0].late.onApiChange({})"); assert not [c for c in a.js("yt[0].calls") if "captions" in c]
-    a.js("yt[0].parts=['captions'];yt[0].late.onApiChange({})"); assert "captions/track/{}" in a.js("yt[0].calls")
+    a.js("yt[0].own={languageCode:'en'};yt[0].parts=['captions'];yt[0].late.onApiChange({})"); assert "captions/track/{}" in a.js("yt[0].calls")
+
+
+SHOWN = "document.querySelector('#note .on')?.textContent"
+LAST = "yt.at(-1).calls.filter(c=>c.startsWith('captions/')).at(-1)"
+ROW = "[...document.querySelectorAll('#note .choices span')].map(x=>x.textContent).join()"
+AUTO = "{languageCode:'en',languageName:'English (auto-generated)',kind:'asr',is_translateable:true}"
+
+
+def captioned(a, own=AUTO, listed="[]"):
+    a.js(f"yt.at(-1).own={own};yt.at(-1).list={listed};yt.at(-1).parts=['captions'];yt.at(-1).late.onApiChange({{}})")
 
 
 @case
-def down_switches_captions_and_the_choice_stays(b):
-    a = App(b); a.play(); a.js("yt[0].parts=['captions'];yt[0].late.onApiChange({})")
-    a.js("yt[0].list=[{languageCode:'zh'},{languageCode:'en-GB'},{languageCode:'en'}]")
-    a.keys("down", "down"); assert a.js("yt[0].calls.at(-1)") == 'captions/track/{"languageCode":"en"}'
-    assert a.page.locator("#note").is_visible() and "Captions" in a.text("#note")
+def down_twice_shows_the_languages_and_left_and_right_choose(b):
+    a = App(b); a.play(); captioned(a, listed="[{languageCode:'zh-Hant',languageName:'Chinese (Traditional)'},{languageCode:'zh',languageName:'Chinese'},{languageCode:'de-DE',languageName:'German (Germany)'}]")
+    a.keys("down", "down"); assert a.js(ROW) == "Off,Chinese,English,German" and a.js(SHOWN) == "Off" and a.js(LAST) == "captions/track/{}"
     box, note = a.page.locator("#stage iframe").bounding_box(), a.page.locator("#note").bounding_box()
     assert box["y"] + box["height"] <= note["y"] + 1, "nothing may lie over the player"
-    a.run(4); assert not a.page.locator("#note").is_visible() and a.page.locator("#stage iframe").bounding_box()["height"] > 535
-    a.keys("back"); a.play(); a.js("yt[1].parts=['captions'];yt[1].late.onApiChange({})")
-    assert a.js("yt[1].calls.at(-1)") == 'captions/track/{"languageCode":"en"}'
-    a.js("yt[1].list=[{languageCode:'en-US'}];yt[1].late.onApiChange({})")  # the list of captions comes later than the first event
-    assert a.js("yt[1].calls.at(-1)") == 'captions/track/{"languageCode":"en-US"}'
+    a.keys("left"); assert a.js(SHOWN) == "Off"
+    a.keys("right"); assert a.js(SHOWN) == "Chinese" and a.js(LAST) == 'captions/track/{"languageCode":"zh"}'
+    a.keys("right"); assert a.js(SHOWN) == "English" and a.js(LAST) == 'captions/track/{"languageCode":"en"}'
+    a.keys("right", "right"); assert a.js(SHOWN) == "German" and a.js(LAST) == 'captions/track/{"languageCode":"de-DE"}'
+    assert not [c for c in a.js("yt[0].calls") if c.startswith("seek")], "it does not jump meanwhile"
+    a.keys("down"); assert a.js(SHOWN) is None, "Down closes the line"
+    a.js("app.smaller()"); a.run(1); captioned(a, listed="[{languageCode:'de-DE'}]"); assert a.js(LAST) == 'captions/track/{"languageCode":"de-DE"}', "a new frame keeps the language"
+    a.keys("down", "down"); a.run(5); assert not a.page.locator("#note").is_visible()
+
+
+@case
+def a_language_the_video_does_not_have_is_translated(b):
+    a = App(b); a.play(); captioned(a); a.keys("down", "down"); assert a.js(ROW) == "Off,Chinese,English"
+    a.keys("right"); assert a.js(LAST) == 'captions/track/{"languageCode":"en","translationLanguage":{"languageCode":"zh-Hans","languageName":"Chinese (Simplified)"}}'
+    a.keys("right"); assert a.js(LAST) == 'captions/track/{"languageCode":"en"}'
+
+
+@case
+def a_language_is_for_one_video_and_off_is_kept(b):
+    zh = "[{languageCode:'zh-Hans'}]"
+    a = App(b, fresh=LIST.replace("One", "\u4e2d\u6587")); a.play(); captioned(a, listed=zh); a.keys("down", "down", "right", "right"); assert a.js(SHOWN) == "English"
+    a.keys("back"); assert a.page.locator("#watch").is_visible() and a.js(SHOWN) is None, "Back closes the line, not the video"
+    a.keys("back"); a.play(); captioned(a, listed="[]"); a.js(f"yt.at(-1).list={zh}")  # the list of captions comes later than the first event
     a.js("yt[1].calls.length=0"); a.run(5)
-    assert [c for c in a.js("yt[1].calls") if "captions/" in c] == ['captions/track/{}', 'captions/track/{"languageCode":"en-US"}'], "cleared first, or YouTube shows English when there is no Chinese"
-    a.keys("down", "down"); assert a.js("yt[1].calls.at(-1)") == "captions/track/{}" and a.js("localStorage.getItem('captions')") == "false"
+    assert [c for c in a.js("yt[1].calls") if "captions/" in c] == ['captions/track/{}', 'captions/track/{"languageCode":"zh-Hans"}'], "on again, in the language of this video; cleared first"
+    a.keys("down", "down"); assert a.js(SHOWN) == "Chinese"; a.keys("left"); assert a.js(SHOWN) == "Off"
+    a.keys("back", "back"); a.play(); captioned(a, listed=zh); a.run(3); assert a.js(LAST) == "captions/track/{}", "off stays off"
+
+
+@case
+def a_video_without_captions_says_so(b):
+    a = App(b); a.play(); a.keys("down", "down"); assert "still loading" in a.text("#note")
+    a.run(9); a.keys("down", "down"); assert "no captions" in a.text("#note") and a.js(ROW) == ""
+    a.keys("right"); a.run(1); assert [c for c in a.js("yt[0].calls") if c.startswith("seek")], "the arrows jump as always"
+
+
+@case
+def youtube_chooses_later_than_it_loads(b):
+    a = App(b); a.play(); captioned(a, own="null"); assert a.js(LAST) is None, "not cleared before the choice is known"
+    a.js(f"yt[0].own={AUTO}"); a.run(3); assert a.js(LAST) == "captions/track/{}"
+    a.keys("down", "down"); assert a.js(ROW) == "Off,Chinese,English"
+
+
+@case
+def a_refused_translation_is_said_and_asked_for_once(b):
+    a = App(b); a.play(); captioned(a); a.keys("down", "down", "right"); a.js("onCaptionsRefused()"); assert "not translating" in a.text("#note")
+    asked = lambda: len([c for c in a.js("yt[0].calls") if "translationLanguage" in c])
+    a.js("yt[0].late.onApiChange({})"); a.run(4); assert asked() == 1
+    a.keys("down", "down", "right"); a.js("onCaptionsRefused()"); assert "not translating" not in a.text("#note"), "English is not a translation here"
+
+
+@case
+def a_remembered_translation_is_forgotten(b):
+    a = App(b); a.play(); captioned(a, own="{languageCode:'en',translationLanguage:{languageCode:'zh-Hans'}}")
+    assert [c for c in a.js("yt[0].calls") if "captions/" in c] == ["captions/track/{}", 'captions/track/{"languageCode":"en"}', "captions/track/{}"]
+    a.keys("down", "down", "right"); a.js("yt[0].calls.length=0"); a.keys("left"); assert a.js("yt[0].calls") == ["captions/track/{}", 'captions/track/{"languageCode":"en"}', "captions/track/{}"]
+
+
+@case
+def youtube_chooses_very_late(b):
+    a = App(b); a.play(); captioned(a, own="null"); a.run(6); a.js(f"yt[0].own={AUTO}"); a.run(2)
+    a.keys("down", "down"); assert a.js(ROW) == "Off,Chinese,English"; a.keys("right"); assert "zh-Hans" in a.js(LAST)
+
+
+@case
+def no_captions_is_said_on_an_early_pause_too(b):
+    a = App(b); a.play(); a.keys("ok"); a.run(8); a.keys("down"); assert "no captions" in a.text("#note")
+
+
+@case
+def a_change_of_frame_while_choosing_stores_nothing(b):
+    a = App(b); a.play(); captioned(a); a.keys("down", "down", "right"); a.js("app.smaller()"); a.keys("right"); a.run(1)
+    assert a.js("localStorage.getItem('captions')") == "true"
+    captioned(a); assert "zh-Hans" in a.js(LAST)
+
+
+@case
+def many_languages_stay_on_the_line(b):
+    a = App(b); a.play(); captioned(a, listed="'ar bg cs da nl fi fr de el he'.split(' ').map(c=>({languageCode:c,languageName:'x'}))")
+    a.keys("down", "down"); right = lambda: a.js("Math.max(...[...document.querySelectorAll('#note .choices span')].map(x=>x.getBoundingClientRect().right))")
+    for _ in range(14):
+        assert right() <= 933 and a.js(SHOWN); a.keys("right")
+    assert a.js(SHOWN) == "Hebrew"
 
 
 @case
@@ -355,7 +438,7 @@ def a_pause_shows_the_time_and_the_keys(b):
     assert shown() == ""
     a.js("yt[0].time(75)"); a.keys("ok"); a.run(20); assert "1:15" in shown() and "10:00" in shown() and "captions" in shown(), "it stays"
     a.keys("up"); assert "1×" in shown(); a.run(5); assert "1:15" in shown(), "back after the speeds"
-    a.keys("down"); assert "Captions on" in shown(); a.run(4); assert "1:15" in shown(), "back after the captions"
+    a.keys("down"); assert "captions" in shown() and "1:15" not in shown(); a.run(4); assert "1:15" in shown(), "back after the captions"
     a.keys("right"); a.run(2); assert "1:25" in shown() and "speed" in shown(), "back after a jump, at the new place"
     a.keys("ok"); a.run(1); assert shown() == "", "gone when it plays"
     a.js("yt[0].time(600);yt[0].set(2)"); assert shown() == "", "not at the very end"
@@ -370,8 +453,9 @@ def a_video_that_starts_over_by_itself_has_ended(b):
 
 
 @case
-def holding_down_switches_captions_once(b):
-    a = App(b); a.play(); a.js("onKey('down',0);onKey('down',1);onKey('down',0);onKey('down',1)"); assert a.js("localStorage.getItem('captions')") == "true"
+def holding_down_is_one_press(b):
+    a = App(b); a.play(); captioned(a); a.js("onKey('down',0);onKey('down',1);onKey('down',1)"); assert a.js(SHOWN) is None and "10:00" in a.text("#note")
+    a.js("onKey('down',0);onKey('down',1)"); assert a.js(SHOWN) == "Off"
 
 
 def lined(b, *ids):

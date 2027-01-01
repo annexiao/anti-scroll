@@ -103,6 +103,14 @@ public class Main extends Activity {
       return true;
     }
 
+    /** YouTube says nothing when it refuses the captions; this is where it shows. */
+    @Override
+    public void onReceivedHttpError(WebView v, WebResourceRequest r, WebResourceResponse e) {
+      if (!"/api/timedtext".equals(r.getUrl().getPath())) return;
+      Log.i(TAG, "captions refused: " + e.getStatusCode());
+      if (r.getUrl().getQueryParameter("tlang") != null) v.evaluateJavascript("window.onCaptionsRefused&&onCaptionsRefused()", null);
+    }
+
     /** Called on a background thread. */
     @Override
     public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {

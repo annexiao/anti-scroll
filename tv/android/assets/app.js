@@ -272,18 +272,32 @@ const peek = () => el('div', { className: 'peek' }, progress(player.time ?? 0, p
 const peeking = () => !!$('note').querySelector('.peek');
 function look() {
   if (going || player.time === null) return;
-  if (still || peeking()) switchCaptions(); else note(peek(), 5000);
+  if (still || peeking()) captionRow(); else note(peek(), 5000);
 }
-function switchCaptions() {
-  store('captions', !stored('captions', false));
+// The languages of the captions; while they are there, left and right choose. A language is for this video only; off, and on again, is kept.
+const OFF = { code: '', name: 'Off' }, ROOM = 5; // how many fit on the line
+const choices = () => [OFF, ...(player.languages || [])];
+const chosen = all => Math.max(0, all.findIndex(l => l.code === captions()));
+function captionRow() {
+  const all = choices(), i = chosen(all);
+  if (all.length === 1) return note(el('span', { textContent: player.languages ? 'This video has no captions' : 'The captions are still loading' }));
+  const from = Math.max(0, Math.min(i - 2, all.length - ROOM)), end = from + ROOM;
+  note(el('div', { className: 'choices languages' }, ...(from ? ['‹'] : []), ...all.slice(from, end).map(l => el('span', { className: l === all[i] ? 'on' : '', textContent: l.name })), ...(end < all.length ? ['›'] : [])), 4000);
+}
+function caption(dir) {
+  const all = choices();
+  if (all.length === 1) return captionRow(); // the frame is being changed: nothing to choose, so nothing is stored
+  const to = all[Math.max(0, Math.min(all.length - 1, chosen(all) + dir))];
+  if (to.code) language = to.code;
+  store('captions', !!to.code);
   player.captions(captions());
-  note(el('span', { className: 'peek', textContent: captions() ? 'Captions on. If none appear, this video may have none' : 'Captions off' }));
+  captionRow();
 }
 
 // Up shows the speeds; while they are there, left and right choose. At 2 a projector's CPU dropped a third of the frames.
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5];
-const choosing = () => !!$('note').querySelector('.speeds');
-const speeds = () => note(el('div', { className: 'speeds' }, ...SPEEDS.map(r => el('span', { className: r === player.rate ? 'on' : '', textContent: r + '×' }))), 4000);
+const choosing = () => $('note').querySelector('.choices');
+const speeds = () => note(el('div', { className: 'choices speeds' }, ...SPEEDS.map(r => el('span', { className: r === player.rate ? 'on' : '', textContent: r + '×' }))), 4000);
 function speed(dir) {
   player.rate = SPEEDS[Math.max(0, Math.min(SPEEDS.length - 1, SPEEDS.indexOf(player.rate) + dir))];
   speeds();
@@ -363,9 +377,10 @@ const keys = {
     menu.at = Math.max(0, Math.min(MENU.length - 1, menu.at + (k === 'down' ? 1 : k === 'up' ? -1 : 0))); drawMenu();
   },
   watch(k, repeat) {
-    if (choosing() && k !== 'down' && k !== 'playpause') {
+    const row = choosing(), ofLanguages = row?.classList.contains('languages');
+    if (row && k !== 'playpause' && (ofLanguages || k !== 'down')) {
       if (repeat) return;
-      if (k === 'left' || k === 'right') speed(k === 'left' ? -1 : 1); else note('');
+      if (k === 'left' || k === 'right') (ofLanguages ? caption : speed)(k === 'left' ? -1 : 1); else note('');
       return;
     }
     if (k === 'up' && !repeat) { if (going) { player.seek(going.to); stay(); } return speeds(); }
@@ -394,6 +409,8 @@ window.onShow = () => {
   marks.sync();
   load();
 };
+// From Main.java: YouTube did not send the captions. It limits how often it translates (429); other captions were never refused.
+window.onCaptionsRefused = () => { if (screen === 'watch' && player.translated) note(el('span', { textContent: 'YouTube is not translating right now. Try again later' }), 6000); };
 // For scripts/measure.mjs: the real watch screen, without touching where the video was left.
 window.app = { measure: id => watch({ id, title: '', seconds: 0 }, false), smaller: player.smaller, back: leaveVideo, get playing() { return player.id; } };
 
