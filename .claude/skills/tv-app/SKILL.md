@@ -40,7 +40,7 @@ reads the same list and the same playlist as the web page, from the computer tha
 
 | Key | In the list | While a video plays |
 |---|---|---|
-| Up, down | move | up: speeds, then left and right choose; down: captions on or off |
+| Up, down | move | up: speeds, then left and right choose; down: the progress bar, and down again: captions on or off |
 | Left, right | move | 10 seconds; held: faster and faster |
 | OK | plays; held on a cover: into the playlist or out of it; held in the playlist: move or remove | pause |
 | Back | one step back | back to the list |
@@ -76,6 +76,8 @@ web page in a TV app, not only this one.
 - **Key-up can get lost, and a held OK is only known by its repeats.** A long press is one with repeats after 650 ms.
 - **`adb shell input keyevent --longpress` sends one repeat, not a real hold.** `uinput -` over adb makes a keyboard that
   can hold a key.
+- **YouTube's own buttons get huge**, because the small frame is scaled up. The player setting `controls: 0` hides most of them.
+  On a pause the app shows its own bar under the video. The title and YouTube's logo still show for the first seconds.
 - **HOME does not stop a WebView.** Pause the player first, then the WebView, and do not start a video that was still loading.
 - **English captions come on by themselves**, also when the video is not in English. The app clears them, then asks for
   the chosen language.

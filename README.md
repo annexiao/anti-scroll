@@ -40,7 +40,7 @@ You can do everything with the remote.
 - Hold OK on a video's cover to add it to the playlist.
 - Hold Left or Right to rewind or fast-forward. The longer you hold it, the faster it goes.
 - Press Up, then Left or Right to change the playback speed from 0.5x to 1.5x.
-- Press Down to turn captions on or off.
+- Press Down to see how far along the video is. Press it again to turn captions on or off.
 - Set a sleep timer.
 
 ## Getting started

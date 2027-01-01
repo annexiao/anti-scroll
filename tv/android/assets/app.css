@@ -45,6 +45,7 @@ p{margin:0}
 .noted #stage{transform:scale(.88);transform-origin:50% 0}
 #note{position:absolute;left:0;right:0;bottom:0;height:62px;display:grid;place-content:center;padding-bottom:14px;font-size:20px;color:var(--mute)}
 #note[hidden]{display:none}
+.keys{margin-top:2px;text-align:center;font-size:16px}
 .speeds{display:flex;gap:14px;font-variant-numeric:tabular-nums}
 .speeds span{min-width:76px;padding:4px 0;border-radius:10px;text-align:center}
 .speeds .on{outline:3px solid var(--hot);color:var(--ink)}

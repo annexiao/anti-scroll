@@ -238,10 +238,10 @@ function watch(v, keep = true) {
   language = spoken(v.who || (creators[at.creator]?.name ?? ''), v.title);
   onList = null;
   stay();
-  paused = false;
+  paused = still = false;
   note('');
   show('watch');
-  player.play(v, { keep, captions: keep ? captions() : '', leaving: () => going && going.to < player.length - 1, onEnd: () => (onList ? advance(true) : leaveVideo()), onFail: () => {
+  player.play(v, { keep, captions: keep ? captions() : '', leaving: () => going && going.to < player.length - 1, onPause: yes => { still = yes; if (!going && !choosing()) note(''); }, onEnd: () => (onList ? advance(true) : leaveVideo()), onFail: () => {
     if (onList) { broken.add(onList.id); if (advance(false)) return; }
     $('say').textContent = 'This video cannot be played here';
   } });
@@ -249,11 +249,15 @@ function watch(v, keep = true) {
 
 // A line under the video for a moment. The video gets smaller meanwhile: nothing may lie over YouTube's player.
 let noteTimer = null;
+let still = false; // the video is paused: the time stays under it, and what Up and Down do
+const resting = () => el('div', {}, progress(player.time ?? 0, player.length), el('p', { className: 'keys', textContent: 'Up: speed    Down: captions' }));
 function note(what, ms = 3000) {
+  const rest = !what && still;
+  if (rest) what = resting();
   $('note').replaceChildren(what);
   $('note').hidden = !what;
   $('watch').classList.toggle('noted', !!what);
-  if (what) noteFor(ms); else clearTimeout(noteTimer);
+  if (what && !rest) noteFor(ms); else clearTimeout(noteTimer);
 }
 function noteFor(ms) { clearTimeout(noteTimer); noteTimer = setTimeout(note, ms, ''); }
 function progress(to, length) {
@@ -262,10 +266,18 @@ function progress(to, length) {
   track.firstChild.style.width = to / length * 100 + '%';
   return el('div', { className: 'seek' }, el('span', { textContent: spot(to) }), track, el('span', { textContent: spot(length) }));
 }
+// Down shows the time without moving the video, as in YouTube's own app; Down again, while it is there, is for the captions.
+// A paused video shows its time already.
+const peek = () => el('div', { className: 'peek' }, progress(player.time ?? 0, player.length), el('p', { className: 'keys', textContent: 'Down again: captions' }));
+const peeking = () => !!$('note').querySelector('.peek');
+function look() {
+  if (going || player.time === null) return;
+  if (still || peeking()) switchCaptions(); else note(peek(), 5000);
+}
 function switchCaptions() {
   store('captions', !stored('captions', false));
   player.captions(captions());
-  note(captions() ? 'Captions on. If none appear, this video may have none' : 'Captions off');
+  note(el('span', { className: 'peek', textContent: captions() ? 'Captions on. If none appear, this video may have none' : 'Captions off' }));
 }
 
 // Up shows the speeds; while they are there, left and right choose. At 2 a projector's CPU dropped a third of the frames.
@@ -309,6 +321,8 @@ function timeUp() {
 }
 setInterval(() => {
   if (screen === 'sleep') drawSleep();
+  const bar = $('note').querySelector('.peek .seek');
+  if (bar && player.time !== null) bar.replaceWith(progress(player.time, player.length)); // the time goes on
   if (due(stopAt, Date.now())) timeUp();
 }, 1000);
 
@@ -357,7 +371,7 @@ const keys = {
     if (k === 'up' && !repeat) { if (going) { player.seek(going.to); stay(); } return speeds(); }
     if (k === 'back') return leaveVideo();
     if (k === 'ok' || k === 'playpause') { paused = false; player.toggle(); }
-    if (k === 'down' && !repeat) switchCaptions();
+    if (k === 'down' && !repeat) look();
     if (k === 'left' || k === 'right') go(k === 'left' ? -1 : 1, repeat);
   },
   empty(k) { if (k === 'back') ask('/app/exit'); if (k === 'ok') load(); },

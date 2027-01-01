@@ -33,7 +33,7 @@ def invented() -> str:
 YOUTUBE = """window.YT={Player:function(box,o){const f=document.createElement('iframe');f.width=o.width;f.height=o.height;f.style.border=0;
 f.srcdoc='<body style="margin:0;background:#246;color:#fff;font:20px sans-serif">player '+o.width+'x'+o.height;box.replaceWith(f);let s=-1,t=o.playerVars.start;
 const set=x=>{s=x;o.events.onStateChange({data:x})};window.fake={o,set,time:x=>{t=x}};
-Object.assign(this,{getPlayerState:()=>s,getCurrentTime:()=>t,getPlaybackQuality:()=>'hd720',playVideo:()=>set(1),pauseVideo:()=>set(2),seekTo:x=>{t=x},destroy:()=>f.remove(),getOptions:()=>[]});
+Object.assign(this,{getPlayerState:()=>s,getCurrentTime:()=>t,getDuration:()=>600,getPlaybackQuality:()=>'hd720',playVideo:()=>set(1),pauseVideo:()=>set(2),seekTo:x=>{t=x},destroy:()=>f.remove(),getOptions:()=>[]});
 setTimeout(()=>o.videoId.startsWith('a')&&o.videoId.endsWith('1')?o.events.onError({data:150}):o.events.onReady({}),50)}};onYouTubeIframeAPIReady();"""
 
 

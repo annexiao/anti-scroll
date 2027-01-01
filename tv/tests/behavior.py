@@ -118,6 +118,24 @@ case = CASES.append
 
 
 @case
+def down_shows_the_time_and_the_video_goes_on(b):
+    a = App(b); a.play(); a.js("yt[0].time(75)"); before = a.js("yt[0].calls.length")
+    a.keys("down"); assert "1:15" in a.text("#note") and "10:00" in a.text("#note") and "captions" in a.text("#note")
+    assert a.js("yt[0].calls.length") == before and a.js("yt[0].state()") == 1, "nothing is asked of the player"
+    a.js("yt[0].time(77)"); a.run(1.1); assert "1:17" in a.text("#note"), "the time goes on"
+    a.run(5); assert not a.page.locator("#note").is_visible()
+    a.keys("down"); assert "1:17" in a.text("#note") and a.js("localStorage.getItem('captions')") is None, "later it is the time again"
+    a.js("yt[0].time(600)"); a.keys("up"); assert a.page.locator(".speeds").is_visible(); a.keys("down"); assert a.page.locator(".seek").is_visible()
+
+
+@case
+def down_before_it_plays_or_during_a_jump_does_nothing(b):
+    a = App(b); a.js("window.mode='none'"); a.keys("right", "ok"); a.run(1); a.keys("down"); assert not a.page.locator("#note").is_visible()
+    a.keys("back"); a.js("window.mode='play'"); a.keys("ok"); a.run(1); a.js("onKey('right',0)"); a.keys("down")
+    assert not a.page.locator(".peek").is_visible() and a.js("localStorage.getItem('captions')") is None
+
+
+@case
 def red_numbers_are_shared(b):
     fresh = LIST.replace('"seconds": 600}', '"seconds": 600, "at": 9000000000}')
     a = App(b, fresh=fresh); a.page.wait_for_timeout(80)
@@ -262,7 +280,7 @@ def captions_are_switched_off_when_they_load(b):
 def down_switches_captions_and_the_choice_stays(b):
     a = App(b); a.play(); a.js("yt[0].parts=['captions'];yt[0].late.onApiChange({})")
     a.js("yt[0].list=[{languageCode:'zh'},{languageCode:'en-GB'},{languageCode:'en'}]")
-    a.keys("down"); assert a.js("yt[0].calls.at(-1)") == 'captions/track/{"languageCode":"en"}'
+    a.keys("down", "down"); assert a.js("yt[0].calls.at(-1)") == 'captions/track/{"languageCode":"en"}'
     assert a.page.locator("#note").is_visible() and "Captions" in a.text("#note")
     box, note = a.page.locator("#stage iframe").bounding_box(), a.page.locator("#note").bounding_box()
     assert box["y"] + box["height"] <= note["y"] + 1, "nothing may lie over the player"
@@ -273,7 +291,7 @@ def down_switches_captions_and_the_choice_stays(b):
     assert a.js("yt[1].calls.at(-1)") == 'captions/track/{"languageCode":"en-US"}'
     a.js("yt[1].calls.length=0"); a.run(5)
     assert [c for c in a.js("yt[1].calls") if "captions/" in c] == ['captions/track/{}', 'captions/track/{"languageCode":"en-US"}'], "cleared first, or YouTube shows English when there is no Chinese"
-    a.keys("down"); assert a.js("yt[1].calls.at(-1)") == "captions/track/{}" and a.js("localStorage.getItem('captions')") == "false"
+    a.keys("down", "down"); assert a.js("yt[1].calls.at(-1)") == "captions/track/{}" and a.js("localStorage.getItem('captions')") == "false"
 
 
 @case
@@ -331,8 +349,29 @@ def up_shows_the_speeds_and_left_and_right_choose(b):
 
 
 @case
+def a_pause_shows_the_time_and_the_keys(b):
+    a = App(b); a.play(); assert a.js("yt[0].o.playerVars.controls") == 0
+    shown = lambda: a.text("#note") if a.js("!document.getElementById('note').hidden") else ""
+    assert shown() == ""
+    a.js("yt[0].time(75)"); a.keys("ok"); a.run(20); assert "1:15" in shown() and "10:00" in shown() and "captions" in shown(), "it stays"
+    a.keys("up"); assert "1×" in shown(); a.run(5); assert "1:15" in shown(), "back after the speeds"
+    a.keys("down"); assert "Captions on" in shown(); a.run(4); assert "1:15" in shown(), "back after the captions"
+    a.keys("right"); a.run(2); assert "1:25" in shown() and "speed" in shown(), "back after a jump, at the new place"
+    a.keys("ok"); a.run(1); assert shown() == "", "gone when it plays"
+    a.js("yt[0].time(600);yt[0].set(2)"); assert shown() == "", "not at the very end"
+    a.js("yt[0].time(75);yt[0].set(2)"); assert shown(); a.keys("back"); a.keys("ok"); a.run(1); assert shown() == "", "not on the next video"
+
+
+@case
+def a_video_that_starts_over_by_itself_has_ended(b):
+    a = App(b); a.play()
+    a.js("yt[0].time(300)"); a.run(2); a.js("yt[0].time(1)"); a.run(2); assert a.js("app.playing") == "vid0", "from the middle: nothing"
+    a.js("yt[0].time(599)"); a.run(2); a.js("yt[0].time(0.5)"); a.run(2); assert a.js("app.playing") is None, "from the end: back to the list"
+
+
+@case
 def holding_down_switches_captions_once(b):
-    a = App(b); a.play(); a.js("onKey('down',0);onKey('down',1)"); assert a.js("localStorage.getItem('captions')") == "true"
+    a = App(b); a.play(); a.js("onKey('down',0);onKey('down',1);onKey('down',0);onKey('down',1)"); assert a.js("localStorage.getItem('captions')") == "true"
 
 
 def lined(b, *ids):
@@ -467,7 +506,7 @@ def main():
     names = [n for n in names if len(sys.argv) < 2 or n in sys.argv[1:]]
     names.sort(key=lambda n: n not in SLOW)
     good = 0
-    with ProcessPoolExecutor(4) as pool:  # every case has its own browser, so they do not depend on each other
+    with ProcessPoolExecutor(8) as pool:  # every case has its own browser, so they do not depend on each other
         for ok, line in pool.map(run_case, names):
             good += ok
             print(line)

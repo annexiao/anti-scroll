@@ -59,7 +59,8 @@ export function makePlayer(stage) {
     const ifMine = f => e => { if (mine === turn) f(e); };
     yt = new YT.Player(box, {
       width: w, height: h, videoId: cur.id,
-      playerVars: { autoplay: 0, playsinline: 1, rel: 0, start: Math.floor(start), origin: location.origin },
+      // Without YouTube's own buttons: the small frame is scaled up, so they are huge, and the remote cannot reach them.
+      playerVars: { autoplay: 0, controls: 0, playsinline: 1, rel: 0, start: Math.floor(start), origin: location.origin },
       events: {
         onReady: ifMine(() => { cur.ready = true; if (cur.rate !== 1) yt.setPlaybackRate(cur.rate); if (!cur.held) yt.playVideo(); }),
         // YouTube turns English captions on by itself here, also over Chinese videos. This event says the caption part has loaded.
@@ -90,8 +91,13 @@ export function makePlayer(stage) {
       cur.played = cur.playing = true;
       if (cur.jump !== null) { const to = cur.jump; cur.jump = null; yt.seekTo(to, true); }
       ask('/app/screen-on');
+      cur.onPause(false);
     }
-    if (s === 2) { save(); ask('/app/screen-off'); }
+    if (s === 2) {
+      save(); ask('/app/screen-off');
+      const all = yt.getDuration();
+      if (!all || at() < all - 1) cur.onPause(true); // YouTube also pauses for a moment at the very end
+    }
     if (s === 0 && !cur.leaving()) {
       const { id, keep, onEnd } = cur;
       log(`end ${id}`);
@@ -100,8 +106,16 @@ export function makePlayer(stage) {
       onEnd();
     }
   }
+  // Now and then YouTube starts a Short over by itself and never says that it ended: from the last seconds straight back to the first ones.
+  function startedOver(s) {
+    if (s === 3) return false;
+    const place = at(), all = yt.getDuration ? yt.getDuration() : 0, was = cur.near;
+    cur.near = s === 1 && all > 10 && place > all - 3;
+    return was && s === 1 && place < 3;
+  }
   function tick() {
     if (!cur || !yt) return;
+    if (startedOver(state())) { changed(0); return; }
     const t = now(), s = state(), quality = yt.getPlaybackQuality ? yt.getPlaybackQuality() : '';
     cur.ticks++;
     if (cur.ticks % 10 === 0) log(`at ${at().toFixed(0)} state ${s} ${quality} size ${cur.guard.size}`);
@@ -136,12 +150,12 @@ export function makePlayer(stage) {
   }
 
   return {
-    /** callbacks: onEnd(), onFail(code). keep: read and write where the video was left. captions: a language, or '' for none. leaving: true when a jump back is about to come, so the end does not count. */
-    async play(video, { onEnd, onFail, keep = true, captions = '', leaving = () => false }) {
+    /** callbacks: onEnd(), onFail(code), onPause(yes): paused, or playing again. keep: read and write where the video was left. captions: a language, or '' for none. leaving: true when a jump back is about to come, so the end does not count. */
+    async play(video, { onEnd, onFail, onPause = () => {}, keep = true, captions = '', leaving = () => false }) {
       save();
       const mine = ++turn;
       drop();
-      cur = { id: video.id, keep, captions, leaving, onEnd, onFail, rate: 1, guard: { ...begin(now()), size: FIRST }, again: false, played: false, playing: false, held: false, ready: false, ticks: 0, start: 0, jump: null };
+      cur = { id: video.id, keep, captions, leaving, onEnd, onFail, onPause, rate: 1, guard: { ...begin(now()), size: FIRST }, again: false, played: false, playing: false, held: false, ready: false, ticks: 0, start: 0, jump: null };
       timer = setInterval(tick, 1000);
       log(`play ${video.id}`);
       try { await youtube(); } catch (e) { if (mine === turn) fail(e.message); return; }
@@ -169,6 +183,7 @@ export function makePlayer(stage) {
     seek(to) {
       if (!cur) return;
       if (!cur.playing) { cur.jump = to; return; } // the frame is being changed: once it plays
+      cur.near = false;
       yt.seekTo(to, true);
       cur.guard = { ...begin(now()), size: cur.guard.size, stalls: cur.guard.stalls };
     },
