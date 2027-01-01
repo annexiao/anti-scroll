@@ -7,6 +7,8 @@
     GET  /queue     -> {"born", "rev", "entries": [...]}: the playlist that every device shares (playlist.py)
     POST /queue     {"changes": [...]} -> the same answer, after the changes
 
+    POST /find      {"q": "words, or a YouTube link"} -> {"videos": [...]} or {"problem": "..."}: find.py
+
     HOST=0.0.0.0 PORT=8736 python web/server.py     HOST: 127.0.0.1 = this computer only (the default)
 
 A POST must carry the header `X-Channels: 1`, which a page on another site cannot send without a preflight this
@@ -28,6 +30,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from creators import refreshes_per_day
+from find import find
 from playlist import MOST_BYTES, change_queue
 
 HERE = Path(__file__).resolve().parent
@@ -152,26 +155,40 @@ class Handler(SimpleHTTPRequestHandler):
             print(f"queue: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
             self.answer({"error": "the playlist file cannot be read or written"}, 500)
 
-    def post_queue(self) -> None:
+    def field(self, name: str, kind: type, most: int):
+        """One field of the JSON that was sent; None when it is not there as it should be, and then that is answered."""
         size = self.headers.get("Content-Length", "")
-        if not size.isdigit() or int(size) > MOST_BYTES:
+        if not size.isdigit() or int(size) > most:
             self.close_connection = True
             self.answer({"error": "too large"}, 413)
-            return
+            return None
         try:
-            changes = json.loads(self.rfile.read(int(size)))["changes"]
-            if not isinstance(changes, list):
-                raise ValueError("no list")
+            value = json.loads(self.rfile.read(int(size)))[name]
+            if not isinstance(value, kind):
+                raise ValueError("another kind")
         except (ValueError, KeyError, TypeError):
-            self.answer({"error": "not a list of changes"}, 400)
-            return
-        self.queue(changes)
+            self.answer({"error": f"no {name}"}, 400)
+            return None
+        return value
+
+    def post_queue(self) -> None:
+        changes = self.field("changes", list, MOST_BYTES)
+        if changes is not None:
+            self.queue(changes)
+
+    def post_find(self) -> None:
+        text = self.field("q", str, 4096)
+        if text is not None:
+            self.answer(find(text))
 
     def do_POST(self) -> None:
         if self.stranger():
             return
         if self.path == "/queue" and self.headers.get("X-Channels") == "1":
             self.post_queue()
+            return
+        if self.path == "/find" and self.headers.get("X-Channels") == "1":
+            self.post_find()
             return
         if self.path != "/refresh" or self.headers.get("X-Channels") != "1":
             self.answer({"error": "not found"}, 404)

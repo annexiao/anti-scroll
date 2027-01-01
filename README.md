@@ -22,6 +22,7 @@ I tried relying on willpower. That didn't work.
 - **Creators with new videos move to the top.** The red number tells you how many new videos they have. Tap "Mark all as seen" to clear all the red numbers at once.
 - **Search for creators and video titles.** The search box is at the top of the list. Leave out a letter or a character and you can still find what you're looking for. It won't correct wrong or swapped letters.
 - **Search and "Most viewed" go beyond what's on the page.** If you've set a creator to show 20 videos, both look through their newest 300 long videos. With `show: all`, they look through the newest 1,000. For Shorts and Instagram Reels, it's always the newest 20.
+- **Add any YouTube video to your playlist.** Type in the search box and tap "Search YouTube". You get up to 10 results and no recommendations. Or paste a YouTube link. Either way, tap + to add the video to your playlist.
 - **Pin a few favorites at the top.** Mine are rain sounds for white noise, a stretching routine, and a yoga session. Pick your own or leave the space empty.
 - **Make a playlist.** New videos you add go to the top. Each video leaves the playlist when it finishes. After the last video, playback goes back to the top if there are any videos left. Once the playlist is empty, playback stops.
 - **One playlist for all your devices.** Add a video on your phone and it shows up on your TV within about 15 seconds. It works the other way around, too. If you lose your connection, your changes go through when you're back online.

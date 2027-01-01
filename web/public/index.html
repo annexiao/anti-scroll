@@ -42,6 +42,9 @@ li+li{border-top:1px solid var(--line)}
 #q::placeholder{color:var(--mute);opacity:1}
 #q::-webkit-search-cancel-button{-webkit-appearance:none;display:none}
 #clear{position:absolute;top:2px;right:2px}
+#ask{width:100%;margin:12px 0}
+#ask:disabled{opacity:.6}
+#end:empty,#told:empty{display:none}
 #places{flex-wrap:wrap}
 #bar{display:flex;align-items:center;gap:8px}
 #allseen{flex:none}
@@ -125,7 +128,7 @@ h2{font-size:17px;font-weight:500;line-height:1.45;margin:0;overflow-wrap:anywhe
 <body>
 <main>
 <div id="list"><a class="b entry" href="#queue"><span>Playlist</span><span class="t" id="count"></span></a>
-<div class="seek"><input id="q" type="search" placeholder="Search creators and videos" aria-label="Search creators and videos" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"><button class="i" id="clear" type="button" aria-label="Clear the search" hidden>×</button></div>
+<div class="seek"><input id="q" type="search" placeholder="Search, or paste a YouTube link" aria-label="Search, or paste a YouTube link" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"><button class="i" id="clear" type="button" aria-label="Clear the search" hidden>×</button></div>
 <div class="sorts" id="places" hidden></div>
 <div id="bar"><button class="sort" id="allseen" type="button" hidden>Mark all as seen</button>
 <div id="fresh" hidden><span class="t" id="when" role="status"></span><button class="i" id="renew" type="button" aria-label="Refresh the list"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.600-5.900"/><path d="M20 4v5h-5"/></svg></button></div></div>
@@ -190,10 +193,12 @@ const has = id => queue.some(x => x.id === id);
 // Whole items are kept, like the playlist, so one stays playable after its creator's list has moved on.
 const HISTORY = 10;
 let seen = stored('seen', []);
+// What YouTube answered to `text`, the words in the search box at that time.
+let tube = { text: '', videos: [] };
 // Everything the page knows about a video: from a creator's list, else the playlist, else the history.
 function find(id) {
   for (const c of CREATORS) { const v = c.videos.find(v => v.id === id); if (v) return { id, title: v.title, seconds: v.seconds, who: c.name, short: v.short, ig: v.ig }; }
-  return PINNED.find(x => x.id === id) || queue.find(x => x.id === id) || seen.find(x => x.id === id);
+  return PINNED.find(x => x.id === id) || queue.find(x => x.id === id) || seen.find(x => x.id === id) || tube.videos.find(x => x.id === id);
 }
 // No history yet: start it from the videos this device holds a "continue from here" position for
 // (started, not finished). Their order is not known.
@@ -289,7 +294,9 @@ const blocks = CREATORS.map(c => {
 });
 $('allseen').onclick = () => { for (const { c, d } of blocks) { know(c, c.videos); d.querySelector('.new')?.remove(); } flags(); };
 flags();
-$('list').append(make('ul', { id: 'hits', hidden: true }), make('div', { className: 'end', id: 'end' }));
+$('list').append(make('ul', { id: 'hits', hidden: true }), make('div', { className: 'end', id: 'end' }),
+  make('section', { id: 'tube', hidden: true }, make('button', { className: 'b', id: 'ask', type: 'button' }), make('p', { className: 't', id: 'told' }), make('ul', { id: 'more' })));
+$('told').setAttribute('role', 'status');
 
 // Search. Every word must match; a video needs at least one of them in its title, so a creator's name alone
 // lists the creator and not all of their videos. The words and the chosen place are kept in the address (?q= ?in=).
@@ -338,7 +345,38 @@ function search() {
   for (const [key, value] of [['q', text], ['in', place]]) if (value) url.searchParams.set(key, value); else url.searchParams.delete(key);
   if (url.href !== location.href) try { history.replaceState(null, '', url); } catch { /* Safari allows 100 changes in 30 s: the address catches up later */ }
 }
-const look = () => { search(); float(); };
+// All of YouTube, asked only when the button is pressed: ten results and nothing suggested. A pasted link
+// names one video, so it is looked up at once. Only this site's server can ask (/find, web/find.py).
+// Only a whole link: half of one, while it is being typed, asks nothing.
+const LINK = /^(https?:\/\/)?((www|m|music)\.)?(youtu\.be\/|youtube\.com\/(watch\?(\S*&)?v=|shorts\/|live\/|embed\/))[\w-]{11}(?![\w-])\S*$/i;
+const WHY = { paused: 'YouTube wants a pause. Searching and refreshing start again within 3 days. Pasting a link still works.', closed: 'This video is not public, or its owner does not let other sites play it.', gone: 'There is no such video.', other: 'This link is not a video.', failed: 'YouTube could not be reached. Try again.' };
+function offer() {
+  const text = $('q').value.trim(), link = LINK.test(text);
+  if (tube.text !== text) { tube = { text, videos: [] }; $('told').textContent = ''; $('more').replaceChildren(); $('ask').hidden = false; $('ask').disabled = false; $('ask').textContent = link ? 'Look up this link' : 'Search YouTube'; }
+  $('tube').hidden = !text;
+  quiet();
+  if (link && !tube.asked) beyond();
+}
+// Not "nothing found" above what was found, or under a link.
+function quiet() { if ($('hits').hidden && (tube.videos.length || LINK.test(tube.text))) $('end').textContent = ''; }
+async function beyond() {
+  const mine = tube; mine.asked = true;
+  $('ask').disabled = true; $('told').textContent = 'Searching…';
+  let a;
+  try { const r = await fetch('find', { method: 'POST', headers: { 'X-Channels': '1' }, body: JSON.stringify({ q: mine.text }), signal: AbortSignal.timeout(90000) }); a = r.ok ? await r.json() : {}; } catch { a = {}; }
+  if (tube !== mine) return;  // other words by now
+  $('ask').disabled = false;
+  mine.videos = a.videos || [];
+  $('ask').hidden = !!a.videos;
+  quiet();
+  $('told').textContent = a.videos ? (!a.videos.length ? 'Nothing found on YouTube' : LINK.test(mine.text) ? '' : 'From YouTube') : WHY[a.problem] || WHY.failed;
+  $('more').replaceChildren(...mine.videos.map(v => line({ name: v.who }, v, true)));
+  // Reloaded with this video open: it was not known then. Its row would change nothing in the address, so it opens now.
+  if (!$('list').hidden && mine.videos.some(v => '#' + v.id === location.hash)) route();
+  float();
+}
+$('ask').onclick = beyond;
+const look = () => { search(); offer(); float(); };
 function wipe() { $('q').value = ''; look(); $('q').focus(); }
 // While a Chinese word is still being composed the box holds its pinyin: wait for the word.
 $('q').oninput = e => { if (!e.isComposing) look(); };
@@ -347,7 +385,7 @@ $('q').addEventListener('compositionend', look);
 $('q').onkeydown = e => { if (e.isComposing || e.keyCode === 229) return; if (e.key === 'Escape') { e.preventDefault(); wipe(); } else if (e.key === 'Enter') $('q').blur(); };
 $('clear').onclick = wipe;
 $('q').value = asked.get('q') || '';
-search();
+search(); offer();
 
 // The refresh button. Only server.py answers /refresh; from any other web server the button stays hidden.
 const day = t => { const d = new Date(t * 1000), n = new Date(); return (d.toDateString() === n.toDateString() ? 'today ' : monthDay(d) + ' ') + clock12(d); };
@@ -358,7 +396,7 @@ async function renew(start) {
   if (typeof s.updated !== 'number') return;
   $('fresh').hidden = false;
   // A list newer than the one this page loaded means a refresh finished: show it, but never while a video is open or a search is being typed.
-  if (renewed !== null && !s.running && s.updated > renewed) { if ($('list').hidden || document.activeElement === $('q')) setTimeout(renew, 5000); else location.reload(); return; }
+  if (renewed !== null && !s.running && s.updated > renewed) { if ($('list').hidden || document.activeElement === $('q') || tube.asked) setTimeout(renew, 5000); else location.reload(); return; }
   if (renewed === null) renewed = s.updated;
   $('renew').classList.toggle('busy', s.running); $('renew').disabled = s.running || !s.ready;
   const at = 'Updated ' + day(s.updated), minutes = Math.ceil(s.wait / 60);
